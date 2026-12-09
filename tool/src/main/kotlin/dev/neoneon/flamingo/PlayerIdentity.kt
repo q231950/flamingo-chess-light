@@ -54,6 +54,14 @@ class PlayerIdentityStore(private val dataStore: DataStore<Preferences>) {
     suspend fun cachedName(): String? = dataStore.data.first()[playerNameKey]
 
     /**
+     * This install's player id once the server has registered it, else null — what a signed call
+     * on the player's behalf has to wait for. Live, so the push registration that waits on it
+     * starts as soon as a first launch's games list has registered the player.
+     */
+    val registeredPlayerIdFlow: Flow<String?> =
+        dataStore.data.map { prefs -> prefs[playerIdKey]?.takeIf { prefs[registeredKey] == true } }
+
+    /**
      * Registers this install's id with the server once, and caches the name that comes back.
      *
      * A no-op after the first success. A failure — no network on a phone that is often without
