@@ -298,6 +298,8 @@ class GameViewViewModel(
 
     override fun onScreenShow(screen: SimpleLightScreen<Unit>) {
         super.onScreenShow(screen)
+        // A push for this game would repeat what the socket shows, so it isn't posted meanwhile.
+        OpenGame.shown(gameId)
         if (!hasLoadedInitialState) {
             hasLoadedInitialState = true
             observeLiveEvents()
@@ -320,8 +322,15 @@ class GameViewViewModel(
         }
     }
 
+    override fun onScreenHide(screen: SimpleLightScreen<Unit>) {
+        super.onScreenHide(screen)
+        OpenGame.hidden(gameId)
+    }
+
     override fun onAppPause() {
         super.onAppPause()
+        // Off screen, so the opponent's next move is worth a notification again.
+        OpenGame.hidden(gameId)
         // Drop the live connection while backgrounded; it's re-established on the next show.
         viewModelScope.launch { transport.disconnect() }
     }
@@ -830,6 +839,7 @@ class GameViewViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        OpenGame.hidden(gameId)
         transport.close()
         api.close()
     }
@@ -852,6 +862,16 @@ class GameView(
         LastMoveVisibilityStore(lightContext.dataStore),
         initialColor,
     )
+
+    override fun willShow() {
+        super.willShow()
+        // The tool's one notification is about this game: seen now, so clear it (and LightOS's
+        // marker on the tool). One about another game stays.
+        if (sameGame(PostedNotification.gameId, gameId)) {
+            lightContext.notifications.cancel()
+            PostedNotification.gameId = null
+        }
+    }
 
     @Composable
     override fun Content() {

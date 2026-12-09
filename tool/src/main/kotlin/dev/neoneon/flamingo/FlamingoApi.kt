@@ -10,6 +10,7 @@ import io.ktor.client.request.delete
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
@@ -26,7 +27,7 @@ private const val BASE_URL = "https://neoneon.dev/flamingo"
 /** The path prefix BASE_URL resolves to, and the one that gets signed. */
 private const val BASE_PATH = "/flamingo"
 
-internal class FlamingoApi(private val keyStore: PlayerKeyStore = PlayerKeyStore()) {
+internal class FlamingoApi(private val keyStore: PlayerKeyStore = PlayerKeyStore()) : PushDeviceApi {
     private val client = HttpClient(OkHttp) {
         install(ContentNegotiation) {
             json(Json { ignoreUnknownKeys = true })
@@ -269,6 +270,45 @@ internal class FlamingoApi(private val keyStore: PlayerKeyStore = PlayerKeyStore
     }
 
     /**
+     * Tells the server to push [playerId]'s opponents' moves to [endpoint], the UnifiedPush URL
+     * LightOS handed this tool. An upsert keyed by the endpoint, so repeating it is harmless.
+     *
+     * Signed: a push endpoint bound to someone else's id would deliver their games to this phone.
+     * `environment` is left out, which the server reads as `none` for platform `light`.
+     */
+    override suspend fun registerPushDevice(playerId: String, endpoint: String): Result<Unit> = runCatching {
+        val path = "$BASE_PATH/players/$playerId/push-devices"
+        val json = Json.encodeToString(
+            PushDeviceRequest.serializer(),
+            PushDeviceRequest(token = endpoint, platform = LIGHT_PUSH_PLATFORM),
+        )
+        val response = client.put("$BASE_URL/players/$playerId/push-devices") {
+            setBody(TextContent(json, ContentType.Application.Json))
+            signed("PUT", path, playerId, json)
+        }
+        if (!response.status.isSuccess()) {
+            throw HttpStatusException(response.status.value, "Push registration failed (${response.status.value})")
+        }
+    }
+
+    /**
+     * Stops pushes to [endpoint]. The endpoint goes in the body, not the path: the body is covered
+     * by the signature as sent, while a URL squeezed into a path segment depends on how it is
+     * percent-encoded. Idempotent — an unknown endpoint is a 204 too.
+     */
+    override suspend fun unregisterPushDevice(playerId: String, endpoint: String): Result<Unit> = runCatching {
+        val path = "$BASE_PATH/players/$playerId/push-devices"
+        val json = Json.encodeToString(PushDeviceRemoval.serializer(), PushDeviceRemoval(token = endpoint))
+        val response = client.delete("$BASE_URL/players/$playerId/push-devices") {
+            setBody(TextContent(json, ContentType.Application.Json))
+            signed("DELETE", path, playerId, json)
+        }
+        if (!response.status.isSuccess()) {
+            throw HttpStatusException(response.status.value, "Push unregistration failed (${response.status.value})")
+        }
+    }
+
+    /**
      * Applies the four signing headers.
      *
      * Takes the method, path and body it is going to sign rather than reading them back off the
@@ -310,6 +350,9 @@ internal class FlamingoApi(private val keyStore: PlayerKeyStore = PlayerKeyStore
 }
 
 private const val LIGHT_PHONE_ORIGIN = "lightPhone"
+
+/** The push-device platform for a UnifiedPush endpoint (`ios` is APNs). */
+private const val LIGHT_PUSH_PLATFORM = "light"
 
 /** A non-2xx answer, with its status kept for callers that treat some statuses differently. */
 internal class HttpStatusException(val status: Int, message: String) : IllegalStateException(message)
@@ -426,6 +469,17 @@ private data class RegisterPlayerRequest(
 @Serializable
 private data class RenamePlayerRequest(
     val name: String,
+)
+
+@Serializable
+private data class PushDeviceRequest(
+    val token: String,
+    val platform: String,
+)
+
+@Serializable
+private data class PushDeviceRemoval(
+    val token: String,
 )
 
 @Serializable

@@ -85,7 +85,9 @@ the SDK supplies the back button. Screens come in `LightScreen` / `LightViewMode
 
 | File | Responsibility |
 |------|----------------|
-| `ToolEntryPoint` | `@EntryPoint` — LightOS registration data and push notifications |
+| `ToolEntryPoint` | `@EntryPoint` — keeps the push endpoint registered with neoneon, and turns pushes into notifications — see Push notifications below |
+| `FlamingoPush` | The push body, `shouldNotify` (skip the game on screen), `OpenGame`, `ToolContext`, `PostedNotification` |
+| `PushRegistrar` / `PushDeviceApi` (port) / `PushRegistrationStore` (port) / `DataStorePushRegistrationStore` (adapter) | Registering, swapping and dropping the UnifiedPush endpoint on the server (`PushRegistration.kt`) |
 | `GamesListScreen` / `GameListRow` | The tool's home: the player's games and what their status means |
 | `RemoteGameScreen` / `CreateGameScreen` / `JoinByPhraseScreen` / `LightCodeInput` | REMOTE in the Games bottom bar: invite-code create and join, OTP-style per-letter entry |
 | `SharePhrase` | Sharing the invite code from inside a game |
@@ -166,6 +168,38 @@ first, then local ones.
 - Local rows open `HotSeatReplayScreen`: final position first, PREV/NEXT, white at the bottom.
   There is no swipe on LightOS, so deleting is the replay's trash button; the replay hands the id
   back as its result and the archive screen deletes it.
+
+## Push notifications
+
+Like iOS: when the opponent moves, offers/accepts/declines a draw or resigns, the Light Phone
+shows a quiet notification ("blueberry764" / "played Nf3"). The server half is neoneon's
+`docs/flamingo-api.md`, "Push notifications"; the rollout plan is `docs/light-push-plan.md`.
+
+- **`enablePushNotifications = true`** on `ToolEntryPoint`, or the SDK never registers the remote
+  UnifiedPush channel and no endpoint ever arrives.
+- **Registration** (`ToolEntryPoint.onToolCreate` → `PushRegistrar.sync`): the endpoint
+  (`serverData.pushCredentials.pushEndpoint`) combined with the player id, which only counts once
+  the server has registered it (`PlayerIdentityStore.registeredPlayerIdFlow`) since the calls are
+  signed. Signed `PUT /flamingo/players/:id/push-devices` `{token, platform: "light"}` once per
+  launch; a new endpoint is registered and then the old one unregistered; a vanished endpoint is
+  unregistered with the **body** form of `DELETE …/push-devices` (never the token-in-path form).
+  The pair the server holds is kept under `FLAMINGO_PUSH_ENDPOINT` / `FLAMINGO_PUSH_PLAYER_ID` —
+  not the SDK's own `PUSH_ENDPOINT` in the same DataStore. A failure leaves it as it was and the
+  next change or launch retries. A null endpoint must stay null for 5 s before it counts: the
+  SDK's state starts empty and reads its DataStore a moment later. Never log the endpoint.
+- **Delivery** (`onPushNotification`): `decodeFlamingoPush` (malformed → logged, dropped);
+  `shouldNotify` skips the game on screen (`OpenGame`, set by `GameViewViewModel` while shown
+  and foregrounded — the socket already showed the move); else `LightNotifications.post`, a plain
+  notification, not an alert: nothing wakes the screen. Every kind notifies, as on iOS.
+- **The entry point has no context of its own.** The SDK gives one only to screens and jobs, so
+  `GamesListScreen` (the initial screen) lends its `lightContext` to `ToolContext`. In a process
+  LightOS started just to deliver a push, no screen has run, and the push can only be logged —
+  that needs an SDK change (a context for `LightEntryPoint`), which is Light's to make.
+- **Tapping** a notification does nothing of ours — `LightNotifications.post` sets no intent;
+  LightOS marks the tool and the player opens it from there. The games list clears the
+  notification when it shows, and a game clears it when it's that game's (`PostedNotification`).
+- **Permission:** `POST_NOTIFICATIONS` is in `lighttool.toml`'s `permissions`. The games list asks
+  for it once per install (`FLAMINGO_ASKED_FOR_NOTIFICATIONS`), the first time it lists a game.
 
 ## Wire contract
 

@@ -1,5 +1,6 @@
 package dev.neoneon.flamingo
 
+import android.Manifest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -15,12 +17,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.viewModelScope
 import com.thelightphone.sdk.InitialScreen
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
+import com.thelightphone.sdk.rememberPermissionRequestLauncher
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
 import com.thelightphone.sdk.ui.LightIcons
@@ -152,10 +157,25 @@ class GamesListScreen(sealedActivity: SealedLightActivity) :
     override val viewModelClass: Class<GamesListViewModel>
         get() = GamesListViewModel::class.java
 
+    private val notificationPrompt = NotificationPrompt(lightContext.dataStore)
+
+    init {
+        // The entry point gets no context from the SDK; this screen comes first, so it lends its own.
+        ToolContext.attach(lightContext)
+    }
+
     override fun createViewModel() = GamesListViewModel(
         PlayerIdentityStore(lightContext.dataStore),
         lightContext.dataStore,
     )
+
+    override fun willShow() {
+        super.willShow()
+        // The list says whose turn it is in every game, so a move notification has done its job
+        // once the player is here — clearing it also clears LightOS's marker on the tool.
+        lightContext.notifications.cancel()
+        PostedNotification.gameId = null
+    }
 
     // Pops this list and opens [destination] in GameView, so back from the game returns
     // here rather than to the finished create/join screen.
@@ -170,6 +190,16 @@ class GamesListScreen(sealedActivity: SealedLightActivity) :
         val themeColors by LightThemeController.colors.collectAsState()
         val state by viewModel.state.collectAsState()
         val status by viewModel.status.collectAsState()
+
+        // Asked once per install, and only once there is a game to be told about. Declining
+        // leaves the tool working as before, minus the notifications.
+        val notificationsLauncher = rememberPermissionRequestLauncher(Manifest.permission.POST_NOTIFICATIONS)
+        val hasGames = (state as? GamesListViewModel.State.Loaded)?.games?.isNotEmpty() == true
+        LaunchedEffect(notificationsLauncher, hasGames) {
+            if (notificationsLauncher == null || !hasGames) return@LaunchedEffect
+            if (lightContext.notifications.canPostNotifications()) return@LaunchedEffect
+            if (notificationPrompt.claim()) notificationsLauncher.launch()
+        }
 
         LightTheme(colors = themeColors) {
             Column(
@@ -338,6 +368,23 @@ class GamesListScreen(sealedActivity: SealedLightActivity) :
                 )
             }
         }
+    }
+}
+
+private val askedForNotificationsKey = booleanPreferencesKey("FLAMINGO_ASKED_FOR_NOTIFICATIONS")
+
+/** Whether the notification permission has been asked for on this install. */
+private class NotificationPrompt(private val dataStore: DataStore<Preferences>) {
+    /** True the first time only: marks the question asked in the same write that checks it. */
+    suspend fun claim(): Boolean {
+        var first = false
+        dataStore.edit { prefs ->
+            if (prefs[askedForNotificationsKey] != true) {
+                first = true
+                prefs[askedForNotificationsKey] = true
+            }
+        }
+        return first
     }
 }
 

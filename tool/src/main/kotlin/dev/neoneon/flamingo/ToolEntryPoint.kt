@@ -1,24 +1,112 @@
 package dev.neoneon.flamingo
 
+import android.annotation.SuppressLint
 import android.util.Log
 import com.thelightphone.sdk.EntryPoint
 import com.thelightphone.sdk.LightEntryPoint
+import com.thelightphone.sdk.LightNotifications
 import com.thelightphone.sdk.shared.LightServerData
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlin.time.Duration.Companion.seconds
+
+private const val TAG = "ToolEntryPoint"
+
+/**
+ * How long a missing endpoint has to stay missing before it counts as taken back. The SDK's
+ * state starts without credentials and fills them in from its DataStore a moment later, so a
+ * null at launch usually means "not read yet", not "gone".
+ */
+private val ENDPOINT_SETTLE = 5.seconds
 
 @EntryPoint
 object ToolEntryPoint : LightEntryPoint {
+    // Without this the SDK registers only its local channel, and LightOS never hands out an
+    // endpoint for neoneon to push to.
+    override val enablePushNotifications: Boolean
+        get() = true
+
+    /**
+     * Keeps neoneon's record of this phone's push endpoint current: registers it once the player
+     * is registered, swaps it when LightOS hands out a new one, and drops it when LightOS takes it
+     * back. See [PushRegistrar].
+     *
+     * Waits for the first screen to lend a context (see [ToolContext]); the player id only comes
+     * into being on a screen anyway.
+     */
     override suspend fun onToolCreate(
         serverData: StateFlow<LightServerData?>,
     ) {
-        serverData.collect {
-            Log.d("ToolEntryPoint", "Current LightOS registration data: $it")
+        val dataStore = ToolContext.await().dataStore
+        val registrar = PushRegistrar(FlamingoApi(), DataStorePushRegistrationStore(dataStore))
+        val endpoints = serverData.map { it?.pushCredentials?.pushEndpoint }.distinctUntilChanged()
+        val players = PlayerIdentityStore(dataStore).registeredPlayerIdFlow.distinctUntilChanged()
+        // The API calls return their failures; this catches the DataStore's (a read can throw),
+        // since an exception escaping the SDK's application scope would end the process. A
+        // failure stops registration for this launch; the next launch starts it again.
+        try {
+            combine(endpoints, players) { endpoint, playerId -> endpoint to playerId }
+                .distinctUntilChanged()
+                .collectLatest { (endpoint, playerId) ->
+                    // collectLatest cancels this wait if the endpoint turns up after all.
+                    if (endpoint == null) delay(ENDPOINT_SETTLE)
+                    try {
+                        registrar.sync(endpoint, playerId)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Log.e(TAG, "Push registration failed; will retry on the next change", error)
+                    }
+                }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.e(TAG, "Push registration stopped; it starts again on the next launch", error)
         }
     }
 
+    /**
+     * An opponent moved or acted: post a quiet notification, unless that game is on screen, where
+     * the socket has already put the move on the board. Malformed pushes are logged and dropped.
+     */
     override suspend fun onPushNotification(
         data: ByteArray,
     ) {
-        Log.d("ToolEntryPoint", "received push notification: $data")
+        val push = decodeFlamingoPush(data)
+        if (push == null) {
+            Log.w(TAG, "Ignoring a push that isn't a Flamingo event (${data.size} bytes)")
+            return
+        }
+        if (!shouldNotify(push, OpenGame.id.value)) {
+            Log.d(TAG, "Game ${push.gameID} is open; not notifying for ${push.kind}")
+            return
+        }
+        val context = ToolContext.current
+        if (context == null) {
+            // A process LightOS started only to deliver this push: no screen has run, so there is
+            // no context to post with. The SDK gives the entry point none of its own.
+            Log.w(TAG, "No tool context in this process; can't notify for game ${push.gameID}")
+            return
+        }
+        post(context.notifications, push)
+    }
+
+    // A plain notification, not an alert: LightOS marks the tool, but doesn't wake the screen or
+    // bring the tool forward. The permission is checked through canPostNotifications, which lint
+    // doesn't recognise, hence the suppression.
+    @SuppressLint("MissingPermission")
+    private fun post(notifications: LightNotifications, push: FlamingoPush) {
+        if (!notifications.canPostNotifications()) {
+            Log.i(TAG, "Notifications aren't allowed; not notifying for game ${push.gameID}")
+            return
+        }
+        runCatching { notifications.post(push.notificationTitle, push.notificationText) }
+            .onSuccess { PostedNotification.gameId = push.gameID }
+            .onFailure { Log.e(TAG, "Couldn't post the notification for game ${push.gameID}", it) }
     }
 }
