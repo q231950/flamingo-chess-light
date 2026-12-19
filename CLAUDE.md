@@ -118,7 +118,7 @@ that should know about Ktor websockets. The iOS side mirrors this split
 The board draws iOS's newspaper piece set, not font glyphs: `tool/src/main/res/drawable/`
 `piece_<color><kind>.xml` (`piece_wk` … `piece_bp`, iOS's asset names) and, under a piece on a
 hatched square, `piece_halo_<kind>.xml`, its silhouette grown in paper so the hatching stops short
-of the outline. `NewspaperPiece` in `ChessBoard` draws both, 85% of the square
+of the outline. `NewspaperPiece` in `ChessBoard` draws both, 84% of the square
 (`PIECE_SQUARE_SHARE`), the halo the same size as its piece so they line up. That's smaller than
 iOS's 92% on purpose: the owner chose it looking at the board on the Light's screen. The promotion
 picker shows the same pieces, at the same share, on a newsprint square.
