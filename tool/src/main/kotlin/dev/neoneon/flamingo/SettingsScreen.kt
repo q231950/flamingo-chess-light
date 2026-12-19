@@ -2,6 +2,7 @@ package dev.neoneon.flamingo
 
 import android.Manifest
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -97,7 +98,7 @@ class SettingsScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Un
                         .fillMaxWidth()
                         .padding(start = 1f.gridUnitsAsDp()),
                 ) {
-                    InfoRow(title = "Board") {
+                    DetailRow(title = "Board", detail = BOARD_SETTINGS_DETAIL) {
                         navigateTo(screenFactory = { BoardSettingsScreen(it) })
                     }
                     ToggleRow(
@@ -128,6 +129,32 @@ class SettingsScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Un
                 }
             }
         }
+    }
+}
+
+/** What Settings → Board holds, said under its row: today only [LastMoveVisibility]. */
+internal const val BOARD_SETTINGS_DETAIL = "How the last move is marked"
+
+/**
+ * A row that opens a screen, with a few words under the title saying what is there — so it reads
+ * as a way in, beside the toggle row. The words are tappable too, and styled like the
+ * Notifications text.
+ */
+@Composable
+private fun DetailRow(title: String, detail: String, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 0.75f.gridUnitsAsDp()),
+    ) {
+        LightText(text = title, variant = LightTextVariant.Copy)
+        LightText(
+            text = detail,
+            variant = LightTextVariant.Detail,
+            lighten = true,
+            modifier = Modifier.padding(end = 1f.gridUnitsAsDp()),
+        )
     }
 }
 

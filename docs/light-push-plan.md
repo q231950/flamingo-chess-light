@@ -97,7 +97,9 @@ Flamingo Chess            (InfoScreen, retitled)
   comment.
 - `SettingsScreen.kt`: today's class becomes `BoardSettingsScreen` (title "Board", back
   "Back to settings"); a new `SettingsScreen` (title "Settings", back "Back to Flamingo Chess")
-  lists an `InfoRow("Board")` that opens it, and the Notifications toggle row (2b).
+  lists a "Board" row that opens it, and the Notifications toggle row (2b). Under "Board" a few
+  words say what's behind it — "How the last move is marked" (`BOARD_SETTINGS_DETAIL`), styled
+  like the Notifications text — so the row reads as a way in rather than a label.
 
 ### 2b. The Notifications setting
 
@@ -132,12 +134,12 @@ point that the notification is silent. Shown under the toggle in `LightTextVaria
 `NotificationsSetting.kt`:
 
 > Get a notification when your opponent moves, offers a draw, answers yours or resigns in an
-> online game. On the Light Phone it's a silent notification: the screen stays off, and Flamingo
-> Chess is just marked in your toolbox.
+> online game. It's silent, you'll only see it once you activate the Light Phone screen.
 
-The screen already stays off (section 4). The text promises no "no sound, no vibration" in so many
-words: that holds only once the device is confirmed silent or S1 (section 4) is in. When the
-toggle was turned on but the permission was refused (2c):
+(Given with a curly apostrophe in "you’ll"; the tool's strings use straight apostrophes
+throughout, so the code has "you'll".) The screen already stays off (section 4). "Silent" in the
+sense of no sound and no vibration holds once the device is confirmed silent or S1 (section 4) is
+in. When the toggle was turned on but the permission was refused (2c):
 
 > Notifications for Flamingo Chess aren't allowed. Turn them on again to be asked.
 
@@ -194,7 +196,7 @@ What the branch did before, and what it does now:
   still skips the open game while on; `NotificationsSettingTest` (new) — off when nothing is
   stored, showing never asks or turns on, turn on with/without the permission, granted / refused /
   answer read once, turning off clears the notification, withdrawn permission turns it off, the
-  description and refused texts. The DataStore adapter and the permission round trip itself can
+  description and refused texts word for word, and the Board row's words. The DataStore adapter and the permission round trip itself can
   only be tried on the device or the emulator with LightOS as a system app (`docs/system_app`).
 
 ### 2d. Silent notification

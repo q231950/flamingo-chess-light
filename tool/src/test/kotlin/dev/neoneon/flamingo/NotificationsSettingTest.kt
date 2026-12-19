@@ -185,13 +185,19 @@ class NotificationsSettingTest {
     // MARK: Text
 
     @Test
-    fun theDescriptionStartsWithTheIosText() {
-        assertTrue(
-            notificationsDescription(refused = false).startsWith(
-                "Get a notification when your opponent moves, offers a draw, answers yours or " +
-                    "resigns in an online game.",
-            ),
+    fun theDescriptionIsTheIosTextAndThatItIsSilent() {
+        // The first sentence is the iOS app's, word for word.
+        assertEquals(
+            "Get a notification when your opponent moves, offers a draw, answers yours or resigns " +
+                "in an online game. It's silent, you'll only see it once you activate the Light " +
+                "Phone screen.",
+            notificationsDescription(refused = false),
         )
+    }
+
+    @Test
+    fun theBoardRowSaysWhatItLeadsTo() {
+        assertEquals("How the last move is marked", BOARD_SETTINGS_DETAIL)
     }
 
     @Test

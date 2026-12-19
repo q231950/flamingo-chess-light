@@ -108,7 +108,7 @@ class InfoScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(
     }
 }
 
-/** One tappable row of a menu screen — Flamingo Chess's, Settings', and [RemoteGameScreen]'s. */
+/** One tappable row of a menu screen — Flamingo Chess's, and [RemoteGameScreen]'s. */
 @Composable
 internal fun InfoRow(title: String, onClick: () -> Unit) {
     LightText(

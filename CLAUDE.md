@@ -105,7 +105,7 @@ the SDK supplies the back button. Screens come in `LightScreen` / `LightViewMode
 | `PlayerIdentity` | One player ID per installation, in DataStore, plus its server registration and cached display name |
 | `PlayerKeyStore` / `SignedRequestPayload` | The AndroidKeyStore signing key, and the canonical payload every signed request agrees on |
 | `AccountScreen` | This install's display name — view and rename, reached from Flamingo Chess |
-| `SettingsScreen` | Settings, reached from Flamingo Chess: Board, and the Notifications toggle (`LightIcons.TOGGLE_STATE_ON` / `TOGGLE_STATE_OFF`, drawn like LightOS's own toggle rows) |
+| `SettingsScreen` | Settings, reached from Flamingo Chess: Board (with `BOARD_SETTINGS_DETAIL` under it, so the row reads as a way in), and the Notifications toggle (`LightIcons.TOGGLE_STATE_ON` / `TOGGLE_STATE_OFF`, drawn like LightOS's own toggle rows) |
 | `BoardSettingsScreen` / `LastMoveVisibility` | Settings → Board: last-move marking (`Hidden` / `Latest` / `OpponentOnly`) |
 | `InfoScreen` | Titled "Flamingo Chess" (it was Info), behind the ellipsis in the Games top bar: Account first, then Archive, Settings, and the legal docs |
 
@@ -197,12 +197,13 @@ customised, why silence is the client's business) are in `docs/light-push-plan.m
   the server has registered it (`PlayerIdentityStore.registeredPlayerIdFlow`) since the calls are
   signed, and with the setting. **Setting off → the stored endpoint is unregistered at once and
   nothing is registered.** Signed `PUT /flamingo/players/:id/push-devices`
-  `{token, platform: "light"}` once per launch; a new endpoint is registered and then the old one unregistered; a vanished endpoint is
-  unregistered with the **body** form of `DELETE …/push-devices` (never the token-in-path form).
+  `{token, platform: "light"}` once per launch; a new endpoint is registered and then the old
+  one unregistered; a vanished endpoint is unregistered with the **body** form of `DELETE …/push-devices` (never the token-in-path form).
   The pair the server holds is kept under `FLAMINGO_PUSH_ENDPOINT` / `FLAMINGO_PUSH_PLAYER_ID` —
   not the SDK's own `PUSH_ENDPOINT` in the same DataStore. A failure leaves it as it was and the
   next change or launch retries. A null endpoint must stay null for 5 s before it counts (turning
-  the setting off doesn't wait): the SDK's state starts empty and reads its DataStore a moment later. Never log the endpoint.
+  the setting off doesn't wait): the SDK's state starts empty and reads its DataStore a moment
+  later. Never log the endpoint.
 - **Delivery** (`onPushNotification`): `decodeFlamingoPush` (malformed → logged, dropped);
   `shouldPost` drops everything while the setting is off (a push in flight, or one sent because
   an unregister failed) and, via `shouldNotify`, the game on screen (`OpenGame`, set by

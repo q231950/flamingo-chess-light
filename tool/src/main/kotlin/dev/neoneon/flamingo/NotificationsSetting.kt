@@ -43,8 +43,7 @@ internal fun notificationsDescription(refused: Boolean): String =
         "Notifications for Flamingo Chess aren't allowed. Turn them on again to be asked."
     } else {
         "Get a notification when your opponent moves, offers a draw, answers yours or resigns in " +
-            "an online game. On the Light Phone it's a silent notification: the screen stays off, " +
-            "and Flamingo Chess is just marked in your toolbox."
+            "an online game. It's silent, you'll only see it once you activate the Light Phone screen."
     }
 
 /**

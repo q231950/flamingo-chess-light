@@ -22,8 +22,8 @@ letters, and the game is on.
 While you both have the game open, moves arrive the moment they are made. When you don't, the
 game simply waits — the Games list tells you whose turn it is, and how long it has been. Want to
 know without looking? Turn on **Flamingo Chess → Settings → Notifications**, and your opponent's
-moves arrive as a silent notification: the screen stays off, and Flamingo Chess is marked in your
-toolbox. Notifications are off until you turn them on.
+moves arrive as a notification. It's silent: you'll only see it once you activate the Light
+Phone screen. Notifications are off until you turn them on.
 
 ## Or the person across the table
 
