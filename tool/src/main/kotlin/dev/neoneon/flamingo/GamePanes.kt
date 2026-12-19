@@ -1,5 +1,6 @@
 package dev.neoneon.flamingo
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +77,11 @@ internal fun ColumnScope.CenteredMessage(text: String) {
     }
 }
 
+// A promotion option's piece sits on a bare square of newsprint the size of a board square (on
+// the LPIII a board square is 120 px, 3 of the screen's 27 grid units of 40 px), so it
+// looks as it will on the board — a black piece couldn't be drawn straight onto LightOS's black.
+private const val PROMOTION_SQUARE_GRID_UNITS = 3f
+
 // One row of the promotion picker. Shaped like CreateGameScreen's ColorOption, but tapping picks
 // immediately rather than arming a confirm button, so there's no selected/unselected marker.
 @Composable
@@ -86,12 +93,16 @@ private fun PromotionOption(piece: Piece, onSelect: () -> Unit) {
             .padding(vertical = 0.75f.gridUnitsAsDp()),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LightText(
-            // Inverted so that, drawn in white on LightOS's black, the filled glyph is the white
-            // piece. The board doesn't need this: it draws in ink on newsprint whatever the theme.
-            text = piece.copy(color = piece.color.opposite).graphic,
-            variant = LightTextVariant.Heading,
-        )
+        val squareSize = PROMOTION_SQUARE_GRID_UNITS.gridUnitsAsDp()
+        Box(
+            modifier = Modifier
+                .size(squareSize)
+                .background(NEWSPRINT_PAPER),
+            contentAlignment = Alignment.Center,
+        ) {
+            // The label beside it names the piece.
+            NewspaperPiece(piece = piece, squareSize = squareSize, onHatchedSquare = false, contentDescription = null)
+        }
         LightText(
             text = piece.kind.toString(),
             variant = LightTextVariant.Copy,
