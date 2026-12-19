@@ -60,10 +60,12 @@ class DataStorePushRegistrationStore(private val dataStore: DataStore<Preference
 /**
  * Keeps the server's record of this phone's push endpoint in step with the one LightOS hands out.
  *
- * [sync] is called with every change of either input — the endpoint (null once LightOS takes it
- * back) and the player id (null until the server has registered this install's player, since the
- * calls are signed and a 401 is all an unregistered id would get).
+ * [sync] is called with every change of any input — the endpoint (null once LightOS takes it
+ * back), the player id (null until the server has registered this install's player, since the
+ * calls are signed and a 401 is all an unregistered id would get), and whether the player has
+ * notifications on (Settings → Notifications, off by default).
  *
+ * - Notifications off: unregister the stored endpoint, if any. Nothing is registered while off.
  * - An endpoint and a player: register, unless the server already confirmed that pair in this
  *   process. Once per launch on purpose: the server deletes an endpoint its push service reports
  *   dead, and the API asks clients to re-register on launch. Further calls in the same launch are
@@ -85,11 +87,11 @@ internal class PushRegistrar(
     private val mutex = Mutex()
     private var confirmedThisLaunch: RegisteredPushDevice? = null
 
-    suspend fun sync(endpoint: String?, playerId: String?) {
+    suspend fun sync(endpoint: String?, playerId: String?, enabled: Boolean) {
         mutex.withLock {
             val stored = store.registered()
             when {
-                endpoint == null -> stored?.let { unregister(it) }
+                !enabled || endpoint == null -> stored?.let { unregister(it) }
                 playerId == null -> Unit
                 else -> register(RegisteredPushDevice(playerId, endpoint), stored)
             }

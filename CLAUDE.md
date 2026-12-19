@@ -86,7 +86,8 @@ the SDK supplies the back button. Screens come in `LightScreen` / `LightViewMode
 | File | Responsibility |
 |------|----------------|
 | `ToolEntryPoint` | `@EntryPoint` — keeps the push endpoint registered with neoneon, and turns pushes into notifications — see Push notifications below |
-| `FlamingoPush` | The push body, `shouldNotify` (skip the game on screen), `OpenGame`, `ToolContext`, `PostedNotification` |
+| `FlamingoPush` | The push body, `shouldNotify` (skip the game on screen), `shouldPost` (and only while notifications are on), `OpenGame`, `ToolContext`, `PostedNotification` |
+| `NotificationsToggle` / `NotificationsSettingStore` (port) / `DataStoreNotificationsSettingStore` (adapter) | Settings → Notifications: off by default, the permission asked only on turning it on, the text under the toggle (`NotificationsSetting.kt`) |
 | `PushRegistrar` / `PushDeviceApi` (port) / `PushRegistrationStore` (port) / `DataStorePushRegistrationStore` (adapter) | Registering, swapping and dropping the UnifiedPush endpoint on the server (`PushRegistration.kt`) |
 | `GamesListScreen` / `GameListRow` | The tool's home: the player's games and what their status means |
 | `RemoteGameScreen` / `CreateGameScreen` / `JoinByPhraseScreen` / `LightCodeInput` | REMOTE in the Games bottom bar: invite-code create and join, OTP-style per-letter entry |
@@ -97,15 +98,16 @@ the SDK supplies the back button. Screens come in `LightScreen` / `LightViewMode
 | `HotSeatScreen` / `HotSeatGameModel` | "Local": two players on one phone, offline — see Hot seat below |
 | `HotSeatGame` / `HotSeatGameStore` (port) / `DataStoreHotSeatGameStore` (adapter) | The one stored hot seat game |
 | `HotSeatArchive` / `HotSeatArchiveStore` (port) / `DataStoreHotSeatArchiveStore` (adapter) | Finished hot seat games saved to the archive |
-| `ArchiveScreen` / `ArchiveState` / `HotSeatReplayScreen` | The archive, reached from Info — see Archive below — and an archived local game's replay |
+| `ArchiveScreen` / `ArchiveState` / `HotSeatReplayScreen` | The archive, reached from Flamingo Chess — see Archive below — and an archived local game's replay |
 | `ReplayLog` | Move history, numbered by half-move to match the backend |
 | `FlamingoApi` / `FlamingoModels` | Ktor HTTP client against `https://neoneon.dev/flamingo` |
 | `LiveTransport` (port) / `KtorLiveTransport` (adapter) | The live WebSocket |
 | `PlayerIdentity` | One player ID per installation, in DataStore, plus its server registration and cached display name |
 | `PlayerKeyStore` / `SignedRequestPayload` | The AndroidKeyStore signing key, and the canonical payload every signed request agrees on |
-| `AccountScreen` | This install's display name — view and rename, reached from Info |
-| `SettingsScreen` / `LastMoveVisibility` | Settings, incl. last-move marking (`Hidden` / `Latest` / `OpponentOnly`) |
-| `InfoScreen` | Archive, account, board settings, and legal docs, reached from the ellipsis in the Games top bar |
+| `AccountScreen` | This install's display name — view and rename, reached from Flamingo Chess |
+| `SettingsScreen` | Settings, reached from Flamingo Chess: Board, and the Notifications toggle (`LightIcons.TOGGLE_STATE_ON` / `TOGGLE_STATE_OFF`, drawn like LightOS's own toggle rows) |
+| `BoardSettingsScreen` / `LastMoveVisibility` | Settings → Board: last-move marking (`Hidden` / `Latest` / `OpponentOnly`) |
+| `InfoScreen` | Titled "Flamingo Chess" (it was Info), behind the ellipsis in the Games top bar: Account first, then Archive, Settings, and the legal docs |
 
 Keep the transport behind the `LiveTransport` port — `KtorLiveTransport` is the only thing
 that should know about Ktor websockets. The iOS side mirrors this split
@@ -139,8 +141,8 @@ Two people, one phone — `LOCAL` in the Games bottom bar, titled "Local" on scr
 
 ## Archive
 
-**Info → Archive** (`ArchiveScreen`), the counterpart of iOS's Settings → Archive: online games
-first, then local ones.
+**Flamingo Chess → Archive** (`ArchiveScreen`), the counterpart of iOS's Settings → Archive: online
+games first, then local ones.
 
 - **Online archiving is per seat and lives on the server.** `GET /flamingo/games?archived=true`
   lists it (the live list sends `archived=false`), `POST /flamingo/games/:id/archive` moves a game
@@ -172,25 +174,42 @@ first, then local ones.
 ## Push notifications
 
 Like iOS: when the opponent moves, offers/accepts/declines a draw or resigns, the Light Phone
-shows a quiet notification ("blueberry764" / "played Nf3"). The server half is neoneon's
-`docs/flamingo-api.md`, "Push notifications"; the rollout plan is `docs/light-push-plan.md`.
+shows a quiet notification ("blueberry764" / "played Nf3") — **only if the player turned
+Settings → Notifications on**; it is off by default. The server half is neoneon's
+`docs/flamingo-api.md`, "Push notifications"; the plan and its investigation (what can be
+customised, why silence is the client's business) are in `docs/light-push-plan.md`.
 
+- **Off by default, asked only on turning it on.** `FLAMINGO_NOTIFICATIONS_ENABLED` in DataStore
+  (`DataStoreNotificationsSettingStore`), absent = off. The tool never asks for the permission on
+  launch. Turning the toggle on (`SettingsScreen` → `NotificationsToggle.turnOn`) stores on at
+  once if `canPostNotifications()`, else launches the SDK's permission request. That launcher
+  reports no answer, so `NotificationsToggle.recheck` reads it when the screen shows again
+  (LightOS's permission screen is its own activity; coming back resumes ours and calls
+  `willShow`): granted → on; refused → stays off and the refused text shows. `recheck` also runs
+  on every show of the games list and turns the setting off if the permission was withdrawn.
+  Turning it off clears the posted notification.
 - **`enablePushNotifications = true`** on `ToolEntryPoint`, or the SDK never registers the remote
-  UnifiedPush channel and no endpoint ever arrives.
+  UnifiedPush channel and no endpoint ever arrives. It stays true whatever the setting: it's read
+  once in the SDK's `Application.onCreate`, and the endpoint reaches no one until the tool gives
+  it to neoneon, which only happens while the setting is on.
 - **Registration** (`ToolEntryPoint.onToolCreate` → `PushRegistrar.sync`): the endpoint
   (`serverData.pushCredentials.pushEndpoint`) combined with the player id, which only counts once
   the server has registered it (`PlayerIdentityStore.registeredPlayerIdFlow`) since the calls are
-  signed. Signed `PUT /flamingo/players/:id/push-devices` `{token, platform: "light"}` once per
-  launch; a new endpoint is registered and then the old one unregistered; a vanished endpoint is
+  signed, and with the setting. **Setting off → the stored endpoint is unregistered at once and
+  nothing is registered.** Signed `PUT /flamingo/players/:id/push-devices`
+  `{token, platform: "light"}` once per launch; a new endpoint is registered and then the old one unregistered; a vanished endpoint is
   unregistered with the **body** form of `DELETE …/push-devices` (never the token-in-path form).
   The pair the server holds is kept under `FLAMINGO_PUSH_ENDPOINT` / `FLAMINGO_PUSH_PLAYER_ID` —
   not the SDK's own `PUSH_ENDPOINT` in the same DataStore. A failure leaves it as it was and the
-  next change or launch retries. A null endpoint must stay null for 5 s before it counts: the
-  SDK's state starts empty and reads its DataStore a moment later. Never log the endpoint.
+  next change or launch retries. A null endpoint must stay null for 5 s before it counts (turning
+  the setting off doesn't wait): the SDK's state starts empty and reads its DataStore a moment later. Never log the endpoint.
 - **Delivery** (`onPushNotification`): `decodeFlamingoPush` (malformed → logged, dropped);
-  `shouldNotify` skips the game on screen (`OpenGame`, set by `GameViewViewModel` while shown
-  and foregrounded — the socket already showed the move); else `LightNotifications.post`, a plain
-  notification, not an alert: nothing wakes the screen. Every kind notifies, as on iOS.
+  `shouldPost` drops everything while the setting is off (a push in flight, or one sent because
+  an unregister failed) and, via `shouldNotify`, the game on screen (`OpenGame`, set by
+  `GameViewViewModel` while shown and foregrounded — the socket already showed the move); else
+  `LightNotifications.post`, a plain notification, not an alert: nothing wakes the screen. Every
+  kind notifies, as on iOS. UnifiedPush has no notification/data split, so how loud it is is the
+  SDK channel's business, not the server's (plan, section 4).
 - **The entry point has no context of its own.** The SDK gives one only to screens and jobs, so
   `GamesListScreen` (the initial screen) lends its `lightContext` to `ToolContext`. In a process
   LightOS started just to deliver a push, no screen has run, and the push can only be logged —
@@ -198,8 +217,9 @@ shows a quiet notification ("blueberry764" / "played Nf3"). The server half is n
 - **Tapping** a notification does nothing of ours — `LightNotifications.post` sets no intent;
   LightOS marks the tool and the player opens it from there. The games list clears the
   notification when it shows, and a game clears it when it's that game's (`PostedNotification`).
-- **Permission:** `POST_NOTIFICATIONS` is in `lighttool.toml`'s `permissions`. The games list asks
-  for it once per install (`FLAMINGO_ASKED_FOR_NOTIFICATIONS`), the first time it lists a game.
+- **Permission:** `POST_NOTIFICATIONS` is in `lighttool.toml`'s `permissions`, and is asked for
+  only from the Notifications toggle (above). `FLAMINGO_ASKED_FOR_NOTIFICATIONS`, the key of the
+  earlier ask-once-on-launch prompt, is no longer read or written.
 
 ## Wire contract
 

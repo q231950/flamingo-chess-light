@@ -126,6 +126,27 @@ class FlamingoPushTest {
         }
     }
 
+    // MARK: Only while notifications are on
+
+    @Test
+    fun postsWhenOnAndTheGameIsNotOpen() {
+        assertTrue(shouldPost(push(), openGameId = null, notificationsEnabled = true))
+    }
+
+    @Test
+    fun dropsEveryPushWhileNotificationsAreOff() {
+        // One already on its way when the player turned them off, or one sent because the
+        // unregister failed and waits for the next launch.
+        listOf("move", "offerDraw", "acceptDraw", "declineDraw", "resign").forEach { kind ->
+            assertFalse(shouldPost(push(kind = kind), openGameId = null, notificationsEnabled = false))
+        }
+    }
+
+    @Test
+    fun stillSkipsTheGameOnScreenWhileOn() {
+        assertFalse(shouldPost(push(), openGameId = gameId, notificationsEnabled = true))
+    }
+
     @Test
     fun theOpenGameFollowsTheScreen() {
         OpenGame.shown(gameId)

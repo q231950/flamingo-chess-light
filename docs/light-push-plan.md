@@ -20,9 +20,11 @@ What that settles:
 - **Old open question B is answered:** a quiet notification, never an alert. On Light we send
   only silent pushes — see section 4 for what "silent" takes, and on which side.
 
-What's left is in the tool: notifications become **opt-in** (off by default, permission asked
-only when the player turns them on), under a restructured **Flamingo Chess → Settings** screen,
-and the notification itself has to be made silent (section 4). Steps are in section 2.
+The tool work this plan describes — notifications **opt-in** (off by default, permission asked
+only when the player turns them on), under a restructured **Flamingo Chess → Settings** screen —
+is **implemented on this branch (section 2), but not compiled or tested**: the machine it was
+written on was not to build. What's left: build and test it, try it on a device, and make the
+notification itself silent if the device isn't already (section 4).
 
 ## 1. neoneon (server) — done on main
 
@@ -48,15 +50,26 @@ server property). One doc-only follow-up, for a **separate neoneon PR** (not ope
   notification/data split — the body is handed to the tool, which decides whether and how to show
   it — so the server has no "silent" flag to set.
 
-## 2. flamingo-chess-light (tool) — remaining steps
+## 2. flamingo-chess-light (tool) — implemented, not yet compiled or tested
 
 All in `tool/src/main/kotlin/dev/neoneon/flamingo/` (repo rule: sdk/ and plugin/ follow
-light/main). Then update `CLAUDE.md` ("The tool" table: `InfoScreen`, `SettingsScreen`;
-"Push notifications": opt-in, permission flow, silent).
+light/main). `CLAUDE.md` ("The tool" table, "Push notifications") and `README.md` describe the
+result. **Written without compiling or running anything.** Before merging:
+
+```bash
+./gradlew :tool:testDebugUnitTest
+./gradlew check
+```
+
+Done, step by step below: 2a (`InfoScreen.kt`, `SettingsScreen.kt`, `GamesListScreen.kt`, back
+labels in `ArchiveScreen.kt` / `AccountScreen.kt`), 2b and 2c (`NotificationsSetting.kt`, new;
+`PushRegistration.kt`, `FlamingoPush.kt`, `ToolEntryPoint.kt`, `GamesListScreen.kt`), with tests
+in `NotificationsSettingTest` (new), `PushRegistrarTest` and `FlamingoPushTest`. 2d (silent)
+waits on the device check in section 4.
 
 ### 2a. "Info" becomes "Flamingo Chess", with a Settings screen under it
 
-Today the ellipsis in the Games top bar (`GamesListScreen.kt`, `contentDescription = "Info"`)
+Before this change, the ellipsis in the Games top bar (`GamesListScreen.kt`, `contentDescription = "Info"`)
 opens `InfoScreen` (`InfoScreen.kt`, top bar `"Info"`), whose rows are Archive, Account, **Board**,
 Terms of Service, Privacy Policy. "Board" opens `SettingsScreen` (`SettingsScreen.kt`, top bar
 `"Board"`), the last-move marking options (`LastMoveVisibility`).
@@ -65,8 +78,8 @@ New structure:
 
 ```
 Flamingo Chess            (InfoScreen, retitled)
+  Account                 (first, above all other entries)
   Archive
-  Account
   Settings                (new SettingsScreen)
     Board                 (today's SettingsScreen, renamed BoardSettingsScreen)
     Notifications  [toggle]
@@ -75,11 +88,11 @@ Flamingo Chess            (InfoScreen, retitled)
   Privacy Policy
 ```
 
-- `InfoScreen.kt`: `LightTopBarCenter.Text("Info")` → `"Flamingo Chess"`; the "Board" row becomes
-  a "Settings" row; KDoc updated. `LegalDocScreen`'s back `contentDescription` "Back to info" →
-  "Back to Flamingo Chess". Keep the class name `InfoScreen` (or rename to `FlamingoChessScreen`
-  — a rename only, decide when implementing; ArchiveScreen/AccountScreen KDocs say "reached from
-  Info" either way and need the new name).
+- `InfoScreen.kt`: `LightTopBarCenter.Text("Info")` → `"Flamingo Chess"`; **Account moves above
+  all other entries**; the "Board" row becomes a "Settings" row; KDoc updated. The back
+  `contentDescription` "Back to info" → "Back to Flamingo Chess" in `LegalDocScreen`,
+  `ArchiveScreen` and `AccountScreen`, and their KDocs say "reached from Flamingo Chess". The class
+  keeps its name, `InfoScreen`.
 - `GamesListScreen.kt`: the ellipsis' `contentDescription` "Info" → "Flamingo Chess", and its
   comment.
 - `SettingsScreen.kt`: today's class becomes `BoardSettingsScreen` (title "Board", back
@@ -97,9 +110,11 @@ settings use them as one row — icon, then label, the whole row tappable — in
 (`sdk/emulator/src/main/kotlin/com/thelightphone/sdk/emulator/backup/BackupSettingsUi.kt`, the
 emulator's copy of LightOS Settings → Backups): `lightClickable { onToggle(!state) }`, content
 description `"<label> toggled on."` / `"… toggled off."`. `ToggleRow` lives in the emulator
-module, which a tool can't use, so the tool gets its own small `ToggleRow` in `SettingsScreen.kt`
-built the same way (`LightIcon` + `LightText(…, LightTextVariant.Copy)` + `Modifier.lightClickable`,
-`Role.Switch` for accessibility). One icon is the whole control: on/off is its only state.
+module, which a tool can't use, so the tool has its own small `ToggleRow` in `SettingsScreen.kt`
+built the same way: `LightIcon` + `LightText(…, LightTextVariant.Copy)`, the row made
+`toggleable(value, role = Role.Switch)` — like the Board options' `selectable`, it carries the
+on/off state to accessibility services, so the icon needs no description of its own. One icon is
+the whole control: on/off is its only state.
 
 **The text.** iOS shows (flamingo, `Checkmate/FlamingoChess/SettingsView.swift`,
 `notificationsFooter`, same on `main`):
@@ -113,16 +128,16 @@ and, when the system has notifications off:
 
 The logic is the same, so the Light text reuses the first sentence and adds the Light-specific
 point that the notification is silent. Shown under the toggle in `LightTextVariant.Detail`,
-`lighten = true` (as `LegalDocScreen`'s eyebrow):
+`lighten = true` (as `LegalDocScreen`'s eyebrow); `notificationsDescription` in
+`NotificationsSetting.kt`:
 
 > Get a notification when your opponent moves, offers a draw, answers yours or resigns in an
-> online game. On the Light Phone it's silent: no sound, no vibration, the screen stays off —
-> Flamingo Chess is just marked in your toolbox.
+> online game. On the Light Phone it's a silent notification: the screen stays off, and Flamingo
+> Chess is just marked in your toolbox.
 
-The screen already stays off (section 4). "No sound, no vibration" holds only once the device is
-confirmed silent or S1 (section 4) is in; until then, ship the first sentence and
-"The screen stays off — Flamingo Chess is just marked in your toolbox." When the toggle was
-turned on but the permission was refused (2c):
+The screen already stays off (section 4). The text promises no "no sound, no vibration" in so many
+words: that holds only once the device is confirmed silent or S1 (section 4) is in. When the
+toggle was turned on but the permission was refused (2c):
 
 > Notifications for Flamingo Chess aren't allowed. Turn them on again to be asked.
 
@@ -131,49 +146,56 @@ turned on but the permission was refused (2c):
 
 ### 2c. Permission and registration: off by default, asked only when turned on
 
-What the branch does now, and how it changes:
+What the branch did before, and what it does now:
 
-| Now (this branch) | Change |
+| Before | Now |
 |---|---|
 | `GamesListScreen` asks for `POST_NOTIFICATIONS` once per install (`NotificationPrompt`, key `FLAMINGO_ASKED_FOR_NOTIFICATIONS`), the first time the list shows a game | **Removed**, with `NotificationPrompt` and its `LaunchedEffect`. No question on first start or ever, unless the player turns the toggle on |
 | `ToolEntryPoint.onToolCreate` registers the endpoint with neoneon on every launch once the player is registered (`PushRegistrar.sync(endpoint, playerId)`) | Registers **only while the setting is on**; while it's off, the stored endpoint is unregistered |
 | `onPushNotification` posts whenever `shouldNotify` | Also drops the push when the setting is off (a push already in flight, or an unregister that failed) |
 | `enablePushNotifications = true` | **Stays true.** It's read once in `LightSdkApplication.onCreate`, before any DataStore read, so it can't follow a toggle. It only makes LightOS hand the tool an endpoint; nobody can push to it until the tool gives it to neoneon, which now waits for the toggle |
 
-- **The setting**: `NotificationsSettingStore` (new, beside `LastMoveVisibilityStore`), DataStore
-  boolean `FLAMINGO_NOTIFICATIONS_ENABLED`, **default false**.
-- **Turning it on** (`SettingsScreen`): if `lightContext.notifications.canPostNotifications()`,
-  store `true` right away. Otherwise store a pending flag (in memory is enough) and
-  `rememberPermissionRequestLauncher(Manifest.permission.POST_NOTIFICATIONS).launch()`.
+- **The setting**: `NotificationsSettingStore` (port) / `DataStoreNotificationsSettingStore`
+  (`NotificationsSetting.kt`), DataStore boolean `FLAMINGO_NOTIFICATIONS_ENABLED`, **default
+  false** (`parseNotificationsEnabled`). The toggle's rules are `NotificationsToggle`, plain
+  Kotlin so they can be tested.
+- **Turning it on** (`SettingsScreen` → `NotificationsToggle.turnOn`): if
+  `lightContext.notifications.canPostNotifications()`, store `true` right away. Otherwise keep a
+  pending flag (in memory) and `rememberPermissionRequestLauncher(Manifest.permission.POST_NOTIFICATIONS).launch()`.
   The launcher returns no result (`sdk/client/…/LightServiceConnection.kt`, `PermissionRequestLauncher`:
   "we don't actually care about result, going to recheck"); LightOS's permission activity is a
-  separate activity, so on return `LightActivity.onResume` calls the screen's `willShow()`. There,
-  with a pending flag: granted → store `true`; refused → **the toggle stays off**, nothing is
-  registered, and the refused text shows. No toggle-on without the permission, ever.
+  separate activity, so on return `LightActivity.onResume` calls the screen's `willShow()`, which
+  bumps a counter that a `LaunchedEffect` follows to run `NotificationsToggle.recheck`. With a
+  pending flag: granted → store `true`; refused → **the toggle stays off**, nothing is
+  registered, and the refused text shows. No toggle-on without the permission, ever. (No
+  launcher at all → `recheck` straight away, which reads as refused.)
 - **Registration** (`ToolEntryPoint.onToolCreate`): combine the enabled flow with the endpoint
   and player flows; `PushRegistrar.sync(endpoint, playerId, enabled)`. `enabled == false` →
   unregister the stored pair (body-form `DELETE …/push-devices`) and clear it, **without** the 5 s
   `ENDPOINT_SETTLE` wait (that wait is only for a null endpoint at launch). `enabled == true` →
   today's behaviour. Turning the toggle on therefore registers at once (the entry point's flow is
   live while the process runs), not only on the next launch.
-- **Turning it off**: store `false` → the registrar unregisters on the server (as iOS does:
-  `PushNotificationCoordinator.setEnabled` → `unregisterToken`), and the screen calls
-  `lightContext.notifications.cancel()` and clears `PostedNotification`. An unregister that fails
+- **Turning it off** (`NotificationsToggle.turnOff`): store `false` → the registrar unregisters
+  on the server (as iOS does: `PushNotificationCoordinator.setEnabled` → `unregisterToken`), and
+  `lightContext.notifications.cancel()` runs and `PostedNotification` is cleared. An unregister that fails
   keeps the stored pair, so the next launch tries again; meanwhile `onPushNotification` drops
   anything that still arrives.
-- **Permission withdrawn later** (if LightOS lets the player do that): on `willShow` of the games
-  list and of `SettingsScreen`, `enabled && !canPostNotifications()` → store `false`, which
-  unregisters. The toggle shows on only while both hold, like iOS's `isDelivering`.
+- **Permission withdrawn later** (if LightOS lets the player do that): `recheck`, run on every
+  show of the games list and of `SettingsScreen`, turns `enabled && !canPostNotifications()` into
+  `false`, which unregisters. So the setting is on only while both hold, like iOS's
+  `isDelivering`.
 - **Testers on this branch's earlier build** have an endpoint registered and the permission
   granted. With the default off, the first launch of the new build unregisters it; they turn the
   toggle on again (no question, as the permission is already granted). The build isn't released,
   so there's no production migration.
-- **Tests**: `PushRegistrarTest` — disabled unregisters the stored pair without waiting, disabled
-  with nothing stored does nothing, re-enable registers, failed unregister is retried;
-  `FlamingoPushTest` — a push is dropped while disabled (pull the decision into a pure function
-  next to `shouldNotify`); `NotificationsSettingStore` default is false. The permission round
-  trip itself can only be tried on the device or the emulator with LightOS as a system app
-  (`docs/system_app`).
+- **Tests** (written, not run): `PushRegistrarTest` — nothing registered while off, turning off
+  unregisters, a launch with the setting off drops an earlier registration, re-enabling registers,
+  a failed unregister is retried; `FlamingoPushTest` — `shouldPost` drops every kind while off and
+  still skips the open game while on; `NotificationsSettingTest` (new) — off when nothing is
+  stored, showing never asks or turns on, turn on with/without the permission, granted / refused /
+  answer read once, turning off clears the notification, withdrawn permission turns it off, the
+  description and refused texts. The DataStore adapter and the permission round trip itself can
+  only be tried on the device or the emulator with LightOS as a system app (`docs/system_app`).
 
 ### 2d. Silent notification
 
@@ -193,7 +215,8 @@ exists (section 4, step S1); until then `LightNotifications.post` is all the too
 
 ## 3. Rollout
 
-neoneon is already deployed with `light` support. Release the tool once section 2 is in: the
+neoneon is already deployed with `light` support. Release the tool once section 2 has been built,
+tested and tried on a device: the
 setting defaults to off, so updating the tool changes nothing for a player until they turn
 notifications on. The neoneon doc follow-up (section 1) can land any time.
 

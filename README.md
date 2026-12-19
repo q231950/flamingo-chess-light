@@ -20,7 +20,10 @@ five-letter code like `ADKRF`. Text it to a friend. They pick **Join by code**, 
 letters, and the game is on.
 
 While you both have the game open, moves arrive the moment they are made. When you don't, the
-game simply waits — the Games list tells you whose turn it is, and how long it has been.
+game simply waits — the Games list tells you whose turn it is, and how long it has been. Want to
+know without looking? Turn on **Flamingo Chess → Settings → Notifications**, and your opponent's
+moves arrive as a silent notification: the screen stays off, and Flamingo Chess is marked in your
+toolbox. Notifications are off until you turn them on.
 
 ## Or the person across the table
 
@@ -35,15 +38,15 @@ Reset the board and play again.
 - Checkmate, stalemate, threefold repetition, the fifty-move rule and insufficient material are
   all recognized, and the game says how it ended.
 - A king in check is marked. The last move can be marked on the board — every last move, only
-  your opponent's, or none (**Info → Board**).
+  your opponent's, or none (**Flamingo Chess → Settings → Board**).
 - You play under a name like `blueberry764`, so a game reads "blueberry764 vs orange489". Change
-  yours under **Info → Account**.
+  yours under **Flamingo Chess → Account**.
 
 ## Keep the games worth keeping
 
-Finished games go to **Info → Archive**: online games you archive from their game actions, and
-local games you save when they end. Step back through any finished game, move by move, with
-**PREV** and **NEXT**.
+Finished games go to **Flamingo Chess → Archive**: online games you archive from their game
+actions, and local games you save when they end. Step back through any finished game, move by
+move, with **PREV** and **NEXT**.
 
 Done with an online game for good? **Delete** it from its game actions, from your games or from
 the archive. It leaves your lists, and only yours: your opponent still has it.
@@ -74,7 +77,8 @@ iPhone, and you enter their code under **REMOTE → Join by code**.
 - Local games never leave your phone.
 - Your name is tied to your phone. A new phone starts fresh, with a new name.
 
-The full Terms of Service and Privacy Policy are in **Info**.
+The full Terms of Service and Privacy Policy are under **Flamingo Chess**, the ellipsis on the
+Games screen.
 
 ## Under the hood
 

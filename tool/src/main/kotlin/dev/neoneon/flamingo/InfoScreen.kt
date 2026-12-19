@@ -55,8 +55,9 @@ enum class LegalDoc(
 }
 
 /**
- * The tool's settings: the [ArchiveScreen], this install's [AccountScreen] name, board display,
- * and the legal docs.
+ * "Flamingo Chess", behind the ellipsis in the Games top bar (it was called Info): this install's
+ * [AccountScreen] name first, then the [ArchiveScreen], [SettingsScreen] (board display and
+ * notifications), and the legal docs.
  */
 class InfoScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(sealedActivity) {
 
@@ -76,7 +77,7 @@ class InfoScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(
                         onClick = { goBack() },
                         contentDescription = "Back to games",
                     ),
-                    center = LightTopBarCenter.Text("Info"),
+                    center = LightTopBarCenter.Text("Flamingo Chess"),
                     modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),
                 )
 
@@ -86,13 +87,13 @@ class InfoScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(
                         .fillMaxWidth()
                         .padding(start = 1f.gridUnitsAsDp()),
                 ) {
-                    InfoRow(title = "Archive") {
-                        navigateTo(screenFactory = { ArchiveScreen(it) })
-                    }
                     InfoRow(title = "Account") {
                         navigateTo(screenFactory = { AccountScreen(it) })
                     }
-                    InfoRow(title = "Board") {
+                    InfoRow(title = "Archive") {
+                        navigateTo(screenFactory = { ArchiveScreen(it) })
+                    }
+                    InfoRow(title = "Settings") {
                         navigateTo(screenFactory = { SettingsScreen(it) })
                     }
                     InfoRow(title = "Terms of Service") {
@@ -107,7 +108,7 @@ class InfoScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(
     }
 }
 
-/** One tappable row of a menu screen — Info's, and [RemoteGameScreen]'s. */
+/** One tappable row of a menu screen — Flamingo Chess's, Settings', and [RemoteGameScreen]'s. */
 @Composable
 internal fun InfoRow(title: String, onClick: () -> Unit) {
     LightText(
@@ -140,7 +141,7 @@ class LegalDocScreen(
                     leftButton = LightBarButton.LightIcon(
                         icon = LightIcons.BACK,
                         onClick = { goBack() },
-                        contentDescription = "Back to info",
+                        contentDescription = "Back to Flamingo Chess",
                     ),
                     center = LightTopBarCenter.Text(doc.barTitle),
                     modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),

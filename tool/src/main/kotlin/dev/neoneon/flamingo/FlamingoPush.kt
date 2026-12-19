@@ -70,6 +70,14 @@ internal fun shouldNotify(push: FlamingoPush, openGameId: String?): Boolean =
     !sameGame(push.gameID, openGameId)
 
 /**
+ * [shouldNotify], and only while the player has notifications on. A push can still arrive after
+ * they turned them off — one already on its way, or one the server sent because unregistering
+ * failed and waits for the next launch — and it is dropped.
+ */
+internal fun shouldPost(push: FlamingoPush, openGameId: String?, notificationsEnabled: Boolean): Boolean =
+    notificationsEnabled && shouldNotify(push, openGameId)
+
+/**
  * The online game on screen right now, if any: set while a [GameView] is showing with the tool in
  * the foreground, cleared when it hides, the app pauses, or the screen goes away.
  */

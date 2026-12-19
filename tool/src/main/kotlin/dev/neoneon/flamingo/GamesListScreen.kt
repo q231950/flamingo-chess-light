@@ -1,6 +1,5 @@
 package dev.neoneon.flamingo
 
-import android.Manifest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -17,15 +16,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.viewModelScope
 import com.thelightphone.sdk.InitialScreen
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
-import com.thelightphone.sdk.rememberPermissionRequestLauncher
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
 import com.thelightphone.sdk.ui.LightIcons
@@ -157,7 +153,15 @@ class GamesListScreen(sealedActivity: SealedLightActivity) :
     override val viewModelClass: Class<GamesListViewModel>
         get() = GamesListViewModel::class.java
 
-    private val notificationPrompt = NotificationPrompt(lightContext.dataStore)
+    // Only its recheck is used here, to notice a withdrawn permission; it never asks.
+    private val notificationsToggle = NotificationsToggle(
+        store = DataStoreNotificationsSettingStore(lightContext.dataStore),
+        canPostNotifications = { lightContext.notifications.canPostNotifications() },
+        clearNotification = ::clearNotification,
+    )
+
+    // Counts willShow calls, so Content can run a suspending recheck on each.
+    private val showCount = MutableStateFlow(0)
 
     init {
         // The entry point gets no context from the SDK; this screen comes first, so it lends its own.
@@ -173,6 +177,11 @@ class GamesListScreen(sealedActivity: SealedLightActivity) :
         super.willShow()
         // The list says whose turn it is in every game, so a move notification has done its job
         // once the player is here — clearing it also clears LightOS's marker on the tool.
+        clearNotification()
+        showCount.value += 1
+    }
+
+    private fun clearNotification() {
         lightContext.notifications.cancel()
         PostedNotification.gameId = null
     }
@@ -191,15 +200,11 @@ class GamesListScreen(sealedActivity: SealedLightActivity) :
         val state by viewModel.state.collectAsState()
         val status by viewModel.status.collectAsState()
 
-        // Asked once per install, and only once there is a game to be told about. Declining
-        // leaves the tool working as before, minus the notifications.
-        val notificationsLauncher = rememberPermissionRequestLauncher(Manifest.permission.POST_NOTIFICATIONS)
-        val hasGames = (state as? GamesListViewModel.State.Loaded)?.games?.isNotEmpty() == true
-        LaunchedEffect(notificationsLauncher, hasGames) {
-            if (notificationsLauncher == null || !hasGames) return@LaunchedEffect
-            if (lightContext.notifications.canPostNotifications()) return@LaunchedEffect
-            if (notificationPrompt.claim()) notificationsLauncher.launch()
-        }
+        // Never asks for the notification permission — that is Settings → Notifications' job, and
+        // only when the player turns it on. Here it only notices a permission taken away since,
+        // which turns the setting off and so unregisters the endpoint.
+        val shows by showCount.collectAsState()
+        LaunchedEffect(shows) { notificationsToggle.recheck() }
 
         LightTheme(colors = themeColors) {
             Column(
@@ -209,13 +214,13 @@ class GamesListScreen(sealedActivity: SealedLightActivity) :
             ) {
                 LightTopBar(
                     center = LightTopBarCenter.Text("Games"),
-                    // Info: the archive, the account, board settings and the legal docs. It
+                    // Flamingo Chess: the account, the archive, settings and the legal docs. It
                     // always stays — the terms and the privacy policy are readable whatever else
                     // is going on.
                     rightButton = LightBarButton.LightIcon(
                         icon = LightIcons.ELLIPSES,
                         onClick = { navigateTo(screenFactory = { InfoScreen(it) }) },
-                        contentDescription = "Info",
+                        contentDescription = "Flamingo Chess",
                     ),
                     modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),
                 )
@@ -368,23 +373,6 @@ class GamesListScreen(sealedActivity: SealedLightActivity) :
                 )
             }
         }
-    }
-}
-
-private val askedForNotificationsKey = booleanPreferencesKey("FLAMINGO_ASKED_FOR_NOTIFICATIONS")
-
-/** Whether the notification permission has been asked for on this install. */
-private class NotificationPrompt(private val dataStore: DataStore<Preferences>) {
-    /** True the first time only: marks the question asked in the same write that checks it. */
-    suspend fun claim(): Boolean {
-        var first = false
-        dataStore.edit { prefs ->
-            if (prefs[askedForNotificationsKey] != true) {
-                first = true
-                prefs[askedForNotificationsKey] = true
-            }
-        }
-        return first
     }
 }
 

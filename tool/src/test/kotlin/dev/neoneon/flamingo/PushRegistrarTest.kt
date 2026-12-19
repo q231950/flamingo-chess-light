@@ -50,7 +50,7 @@ class PushRegistrarTest {
     fun registersTheEndpointOnceThePlayerExists() = runBlocking<Unit> {
         val registrar = registrar()
 
-        registrar.sync(first, player)
+        registrar.sync(first, player, enabled = true)
 
         assertEquals(listOf("PUT $player $first"), api.calls)
         assertEquals(RegisteredPushDevice(player, first), store.device)
@@ -61,11 +61,11 @@ class PushRegistrarTest {
         val registrar = registrar()
 
         // The endpoint arrives before the games list has registered the player.
-        registrar.sync(first, null)
+        registrar.sync(first, null, enabled = true)
         assertTrue(api.calls.isEmpty())
         assertNull(store.device)
 
-        registrar.sync(first, player)
+        registrar.sync(first, player, enabled = true)
         assertEquals(listOf("PUT $player $first"), api.calls)
     }
 
@@ -73,9 +73,9 @@ class PushRegistrarTest {
     fun registersOncePerLaunch() = runBlocking<Unit> {
         val registrar = registrar()
 
-        registrar.sync(first, player)
-        registrar.sync(first, player)
-        registrar.sync(first, player)
+        registrar.sync(first, player, enabled = true)
+        registrar.sync(first, player, enabled = true)
+        registrar.sync(first, player, enabled = true)
 
         assertEquals(1, api.calls.size)
     }
@@ -86,8 +86,8 @@ class PushRegistrarTest {
         store.device = RegisteredPushDevice(player, first)
         val registrar = registrar()
 
-        registrar.sync(first, player)
-        registrar.sync(first, player)
+        registrar.sync(first, player, enabled = true)
+        registrar.sync(first, player, enabled = true)
 
         assertEquals(listOf("PUT $player $first"), api.calls)
     }
@@ -97,11 +97,11 @@ class PushRegistrarTest {
         val registrar = registrar()
         api.failRegister = true
 
-        registrar.sync(first, player)
+        registrar.sync(first, player, enabled = true)
         assertNull(store.device)
 
         api.failRegister = false
-        registrar.sync(first, player)
+        registrar.sync(first, player, enabled = true)
 
         assertEquals(listOf("PUT $player $first", "PUT $player $first"), api.calls)
         assertEquals(RegisteredPushDevice(player, first), store.device)
@@ -114,7 +114,7 @@ class PushRegistrarTest {
         store.device = RegisteredPushDevice(player, first)
         val registrar = registrar()
 
-        registrar.sync(second, player)
+        registrar.sync(second, player, enabled = true)
 
         assertEquals(listOf("PUT $player $second", "DELETE $player $first"), api.calls)
         assertEquals(RegisteredPushDevice(player, second), store.device)
@@ -124,8 +124,8 @@ class PushRegistrarTest {
     fun aNewEndpointWithinTheLaunchReplacesTheOldOne() = runBlocking<Unit> {
         val registrar = registrar()
 
-        registrar.sync(first, player)
-        registrar.sync(second, player)
+        registrar.sync(first, player, enabled = true)
+        registrar.sync(second, player, enabled = true)
 
         assertEquals(
             listOf("PUT $player $first", "PUT $player $second", "DELETE $player $first"),
@@ -140,7 +140,7 @@ class PushRegistrarTest {
         val registrar = registrar()
         api.failRegister = true
 
-        registrar.sync(second, player)
+        registrar.sync(second, player, enabled = true)
 
         // Nothing was unregistered, and the store still names the endpoint the server holds.
         assertEquals(listOf("PUT $player $second"), api.calls)
@@ -153,7 +153,7 @@ class PushRegistrarTest {
         val registrar = registrar()
         api.failUnregister = true
 
-        registrar.sync(second, player)
+        registrar.sync(second, player, enabled = true)
 
         assertEquals(RegisteredPushDevice(player, second), store.device)
     }
@@ -165,7 +165,7 @@ class PushRegistrarTest {
         store.device = RegisteredPushDevice(player, first)
         val registrar = registrar()
 
-        registrar.sync(null, player)
+        registrar.sync(null, player, enabled = true)
 
         assertEquals(listOf("DELETE $player $first"), api.calls)
         assertNull(store.device)
@@ -177,7 +177,7 @@ class PushRegistrarTest {
         store.device = RegisteredPushDevice(player, first)
         val registrar = registrar()
 
-        registrar.sync(null, null)
+        registrar.sync(null, null, enabled = true)
 
         assertEquals(listOf("DELETE $player $first"), api.calls)
     }
@@ -186,8 +186,8 @@ class PushRegistrarTest {
     fun nothingToUnregisterMakesNoCall() = runBlocking<Unit> {
         val registrar = registrar()
 
-        registrar.sync(null, player)
-        registrar.sync(null, null)
+        registrar.sync(null, player, enabled = true)
+        registrar.sync(null, null, enabled = true)
 
         assertTrue(api.calls.isEmpty())
     }
@@ -198,11 +198,88 @@ class PushRegistrarTest {
         val registrar = registrar()
         api.failUnregister = true
 
-        registrar.sync(null, player)
+        registrar.sync(null, player, enabled = true)
         assertEquals(RegisteredPushDevice(player, first), store.device)
 
         api.failUnregister = false
-        registrar.sync(null, player)
+        registrar.sync(null, player, enabled = true)
+
+        assertEquals(listOf("DELETE $player $first", "DELETE $player $first"), api.calls)
+        assertNull(store.device)
+    }
+
+    // MARK: Settings → Notifications
+
+    @Test
+    fun registersNothingWhileNotificationsAreOff() = runBlocking<Unit> {
+        // The default: a fresh install never hands neoneon its endpoint.
+        val registrar = registrar()
+
+        registrar.sync(first, player, enabled = false)
+
+        assertTrue(api.calls.isEmpty())
+        assertNull(store.device)
+    }
+
+    @Test
+    fun turningNotificationsOffUnregisters() = runBlocking<Unit> {
+        val registrar = registrar()
+
+        registrar.sync(first, player, enabled = true)
+        registrar.sync(first, player, enabled = false)
+
+        assertEquals(listOf("PUT $player $first", "DELETE $player $first"), api.calls)
+        assertNull(store.device)
+    }
+
+    @Test
+    fun aLaunchWithNotificationsOffDropsAnEndpointRegisteredBefore() = runBlocking<Unit> {
+        // A build that registered on launch left this behind; the setting now says off.
+        store.device = RegisteredPushDevice(player, first)
+        val registrar = registrar()
+
+        registrar.sync(first, player, enabled = false)
+
+        assertEquals(listOf("DELETE $player $first"), api.calls)
+        assertNull(store.device)
+    }
+
+    @Test
+    fun turningNotificationsOffBeforeThePlayerExistsStillUnregisters() = runBlocking<Unit> {
+        store.device = RegisteredPushDevice(player, first)
+        val registrar = registrar()
+
+        registrar.sync(first, null, enabled = false)
+
+        assertEquals(listOf("DELETE $player $first"), api.calls)
+    }
+
+    @Test
+    fun turningNotificationsOnAgainRegistersAgain() = runBlocking<Unit> {
+        val registrar = registrar()
+
+        registrar.sync(first, player, enabled = true)
+        registrar.sync(first, player, enabled = false)
+        registrar.sync(first, player, enabled = true)
+
+        assertEquals(
+            listOf("PUT $player $first", "DELETE $player $first", "PUT $player $first"),
+            api.calls,
+        )
+        assertEquals(RegisteredPushDevice(player, first), store.device)
+    }
+
+    @Test
+    fun aFailedUnregisterAfterTurningOffIsRetried() = runBlocking<Unit> {
+        store.device = RegisteredPushDevice(player, first)
+        val registrar = registrar()
+        api.failUnregister = true
+
+        registrar.sync(first, player, enabled = false)
+        assertEquals(RegisteredPushDevice(player, first), store.device)
+
+        api.failUnregister = false
+        registrar.sync(first, player, enabled = false)
 
         assertEquals(listOf("DELETE $player $first", "DELETE $player $first"), api.calls)
         assertNull(store.device)
@@ -212,9 +289,9 @@ class PushRegistrarTest {
     fun anEndpointThatComesBackIsRegisteredAgain() = runBlocking<Unit> {
         val registrar = registrar()
 
-        registrar.sync(first, player)
-        registrar.sync(null, player)
-        registrar.sync(first, player)
+        registrar.sync(first, player, enabled = true)
+        registrar.sync(null, player, enabled = true)
+        registrar.sync(first, player, enabled = true)
 
         assertEquals(
             listOf("PUT $player $first", "DELETE $player $first", "PUT $player $first"),

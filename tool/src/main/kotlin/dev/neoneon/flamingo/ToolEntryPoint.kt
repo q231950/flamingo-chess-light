@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlin.time.Duration.Companion.seconds
 
@@ -32,9 +33,10 @@ object ToolEntryPoint : LightEntryPoint {
         get() = true
 
     /**
-     * Keeps neoneon's record of this phone's push endpoint current: registers it once the player
+     * Keeps neoneon's record of this phone's push endpoint current while the player has
+     * notifications on (Settings → Notifications, off by default): registers it once the player
      * is registered, swaps it when LightOS hands out a new one, and drops it when LightOS takes it
-     * back. See [PushRegistrar].
+     * back or the player turns notifications off. See [PushRegistrar].
      *
      * Waits for the first screen to lend a context (see [ToolContext]); the player id only comes
      * into being on a screen anyway.
@@ -46,17 +48,21 @@ object ToolEntryPoint : LightEntryPoint {
         val registrar = PushRegistrar(FlamingoApi(), DataStorePushRegistrationStore(dataStore))
         val endpoints = serverData.map { it?.pushCredentials?.pushEndpoint }.distinctUntilChanged()
         val players = PlayerIdentityStore(dataStore).registeredPlayerIdFlow.distinctUntilChanged()
+        val enabled = DataStoreNotificationsSettingStore(dataStore).enabled.distinctUntilChanged()
         // The API calls return their failures; this catches the DataStore's (a read can throw),
         // since an exception escaping the SDK's application scope would end the process. A
         // failure stops registration for this launch; the next launch starts it again.
         try {
-            combine(endpoints, players) { endpoint, playerId -> endpoint to playerId }
+            combine(endpoints, players, enabled) { endpoint, playerId, on ->
+                Triple(endpoint, playerId, on)
+            }
                 .distinctUntilChanged()
-                .collectLatest { (endpoint, playerId) ->
-                    // collectLatest cancels this wait if the endpoint turns up after all.
-                    if (endpoint == null) delay(ENDPOINT_SETTLE)
+                .collectLatest { (endpoint, playerId, on) ->
+                    // collectLatest cancels this wait if the endpoint turns up after all. Turning
+                    // notifications off doesn't wait: that unregisters at once.
+                    if (on && endpoint == null) delay(ENDPOINT_SETTLE)
                     try {
-                        registrar.sync(endpoint, playerId)
+                        registrar.sync(endpoint, playerId, on)
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
@@ -71,8 +77,9 @@ object ToolEntryPoint : LightEntryPoint {
     }
 
     /**
-     * An opponent moved or acted: post a quiet notification, unless that game is on screen, where
-     * the socket has already put the move on the board. Malformed pushes are logged and dropped.
+     * An opponent moved or acted: post a quiet notification, unless the player has notifications
+     * off or that game is on screen, where the socket has already put the move on the board.
+     * Malformed pushes are logged and dropped.
      */
     override suspend fun onPushNotification(
         data: ByteArray,
@@ -82,15 +89,24 @@ object ToolEntryPoint : LightEntryPoint {
             Log.w(TAG, "Ignoring a push that isn't a Flamingo event (${data.size} bytes)")
             return
         }
-        if (!shouldNotify(push, OpenGame.id.value)) {
-            Log.d(TAG, "Game ${push.gameID} is open; not notifying for ${push.kind}")
-            return
-        }
         val context = ToolContext.current
         if (context == null) {
             // A process LightOS started only to deliver this push: no screen has run, so there is
             // no context to post with. The SDK gives the entry point none of its own.
             Log.w(TAG, "No tool context in this process; can't notify for game ${push.gameID}")
+            return
+        }
+        // An unreadable setting counts as off: an exception escaping here would end the process.
+        val enabled = try {
+            DataStoreNotificationsSettingStore(context.dataStore).enabled.first()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.e(TAG, "Couldn't read the notifications setting; not notifying", error)
+            false
+        }
+        if (!shouldPost(push, OpenGame.id.value, enabled)) {
+            Log.d(TAG, "Not notifying for ${push.kind} in game ${push.gameID}: turned off, or the game is open")
             return
         }
         post(context.notifications, push)
