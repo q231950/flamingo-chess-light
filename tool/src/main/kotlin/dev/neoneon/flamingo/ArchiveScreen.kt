@@ -46,8 +46,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * The finished games put away in the archive, reached from Info: online games this seat archived
- * from their board, and local games saved from a finished Local board.
+ * The finished games put away in the archive, reached from Flamingo Chess: online games this seat
+ * archived from their board, and local games saved from a finished Local board.
  *
  * The online half is read from the server, so it closes with the service. The local half never
  * touches the server, so it shows whatever the service status says.
@@ -161,7 +161,7 @@ private fun ArchiveContent(
                 leftButton = LightBarButton.LightIcon(
                     icon = LightIcons.BACK,
                     onClick = onBack,
-                    contentDescription = "Back to info",
+                    contentDescription = "Back to Flamingo Chess",
                 ),
                 center = LightTopBarCenter.Text("Archive"),
                 modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),

@@ -140,9 +140,9 @@ class AccountViewModel(
 /**
  * This installation's display name — what opponents see beside their own in a game title.
  *
- * Reached from Info. Editing opens the SDK's full-screen text editor rather than an inline field:
- * LightOS puts the keyboard on the screen, so a name is typed on a page of its own the same way
- * an invite code is (see [JoinByPhraseScreen]).
+ * Reached from Flamingo Chess. Editing opens the SDK's full-screen text editor rather than an
+ * inline field: LightOS puts the keyboard on the screen, so a name is typed on a page of its own
+ * the same way an invite code is (see [JoinByPhraseScreen]).
  */
 class AccountScreen(sealedActivity: SealedLightActivity) :
     LightScreen<Unit, AccountViewModel>(sealedActivity) {
@@ -197,7 +197,7 @@ class AccountScreen(sealedActivity: SealedLightActivity) :
                         leftButton = LightBarButton.LightIcon(
                             icon = LightIcons.BACK,
                             onClick = { goBack() },
-                            contentDescription = "Back to info",
+                            contentDescription = "Back to Flamingo Chess",
                         ),
                         center = LightTopBarCenter.Text("Account"),
                         modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),

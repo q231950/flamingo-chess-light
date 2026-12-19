@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -152,10 +153,38 @@ class GamesListScreen(sealedActivity: SealedLightActivity) :
     override val viewModelClass: Class<GamesListViewModel>
         get() = GamesListViewModel::class.java
 
+    // Only its recheck is used here, to notice a withdrawn permission; it never asks.
+    private val notificationsToggle = NotificationsToggle(
+        store = DataStoreNotificationsSettingStore(lightContext.dataStore),
+        canPostNotifications = { lightContext.notifications.canPostNotifications() },
+        clearNotification = ::clearNotification,
+    )
+
+    // Counts willShow calls, so Content can run a suspending recheck on each.
+    private val showCount = MutableStateFlow(0)
+
+    init {
+        // The entry point gets no context from the SDK; this screen comes first, so it lends its own.
+        ToolContext.attach(lightContext)
+    }
+
     override fun createViewModel() = GamesListViewModel(
         PlayerIdentityStore(lightContext.dataStore),
         lightContext.dataStore,
     )
+
+    override fun willShow() {
+        super.willShow()
+        // The list says whose turn it is in every game, so a move notification has done its job
+        // once the player is here — clearing it also clears LightOS's marker on the tool.
+        clearNotification()
+        showCount.value += 1
+    }
+
+    private fun clearNotification() {
+        lightContext.notifications.cancel()
+        PostedNotification.gameId = null
+    }
 
     // Pops this list and opens [destination] in GameView, so back from the game returns
     // here rather than to the finished create/join screen.
@@ -171,6 +200,12 @@ class GamesListScreen(sealedActivity: SealedLightActivity) :
         val state by viewModel.state.collectAsState()
         val status by viewModel.status.collectAsState()
 
+        // Never asks for the notification permission — that is Settings → Notifications' job, and
+        // only when the player turns it on. Here it only notices a permission taken away since,
+        // which turns the setting off and so unregisters the endpoint.
+        val shows by showCount.collectAsState()
+        LaunchedEffect(shows) { notificationsToggle.recheck() }
+
         LightTheme(colors = themeColors) {
             Column(
                 modifier = Modifier
@@ -179,13 +214,13 @@ class GamesListScreen(sealedActivity: SealedLightActivity) :
             ) {
                 LightTopBar(
                     center = LightTopBarCenter.Text("Games"),
-                    // Info: the archive, the account, board settings and the legal docs. It
+                    // Flamingo Chess: the account, the archive, settings and the legal docs. It
                     // always stays — the terms and the privacy policy are readable whatever else
                     // is going on.
                     rightButton = LightBarButton.LightIcon(
                         icon = LightIcons.ELLIPSES,
                         onClick = { navigateTo(screenFactory = { InfoScreen(it) }) },
-                        contentDescription = "Info",
+                        contentDescription = "Flamingo Chess",
                     ),
                     modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),
                 )
