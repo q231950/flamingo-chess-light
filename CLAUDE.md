@@ -89,7 +89,8 @@ the SDK supplies the back button. Screens come in `LightScreen` / `LightViewMode
 | `FlamingoPush` | The push body, `shouldNotify` (skip the game on screen), `shouldPost` (and only while notifications are on), `OpenGame`, `ToolContext`, `PostedNotification` |
 | `NotificationsToggle` / `NotificationsSettingStore` (port) / `DataStoreNotificationsSettingStore` (adapter) | Settings → Notifications: off by default, the permission asked only on turning it on, the text under the toggle (`NotificationsSetting.kt`) |
 | `PushRegistrar` / `PushDeviceApi` (port) / `PushRegistrationStore` (port) / `DataStorePushRegistrationStore` (adapter) | Registering, swapping and dropping the UnifiedPush endpoint on the server (`PushRegistration.kt`) |
-| `GamesListScreen` / `GameListRow` | The tool's home: the player's games and what their status means |
+| `GamesListScreen` / `GameListRow` / `GamesListSections` | The tool's home: the player's games, split into CURRENT GAMES and PAST GAMES (see Games list below), and what their status means |
+| `ListSections` | `SectionHeading` / `SectionNote`, shared by the Games list and the archive |
 | `RemoteGameScreen` / `CreateGameScreen` / `JoinByPhraseScreen` / `LightCodeInput` | REMOTE in the Games bottom bar: invite-code create and join, OTP-style per-letter entry |
 | `SharePhrase` | Sharing the invite code from inside a game |
 | `GameView` / `ChessBoard` | The board, its ViewModel, and rendering (a newspaper diagram — hatched dark squares on newsprint, iOS's piece set (see The pieces) — check highlight, last move framed (dashed from, solid to), selection framed in ink, targets dotted in light grey) |
@@ -112,6 +113,26 @@ the SDK supplies the back button. Screens come in `LightScreen` / `LightViewMode
 Keep the transport behind the `LiveTransport` port — `KtorLiveTransport` is the only thing
 that should know about Ktor websockets. The iOS side mirrors this split
 (`LiveTransport` / `URLSessionLiveTransport`), so the two clients stay comparable.
+
+## Games list
+
+The live list (`GET /flamingo/games?archived=false`) holds running and finished games alike;
+`GamesListScreen` splits it locally, as iOS's `ContentView` does: **CURRENT GAMES** first, then
+**PAST GAMES**, on one scroll (`GamesListSections.kt`).
+
+- **The rule is `Game.isCompleted`**, mirroring iOS's `GameStatus.isCompleted`: completed ⇔ the
+  server's `status` is exactly `checkmate`, `stalemate`, `draw` or `resigned` — the statuses a seat
+  may archive. `waitingForOpponent`, `active`, a wrong-case or an unknown status are current.
+  Repetition / fifty-move / too-few-pieces draws stay `active` on the server, so they stay current
+  here and on iOS.
+- Each section keeps the server's `updatedAt`-descending order. Both sections show once there is a
+  game, an empty one with its note; no games at all is still `EmptyGamesNote`.
+- The words are iOS's; the headings' casing is the Light platform's (upper-case small labels, like
+  the archive's ONLINE GAMES). The SDK has no section component for tools, so `SectionHeading` /
+  `SectionNote` (`ListSections.kt`) are ours.
+- Not ported from iOS: re-reading the list on a push, opening a past game as a replay (every game
+  opens `GameView`), the seat-relative "You won" / "You lost" (rows keep `statusLabel`), swipe
+  actions and pull to refresh.
 
 ## The pieces
 

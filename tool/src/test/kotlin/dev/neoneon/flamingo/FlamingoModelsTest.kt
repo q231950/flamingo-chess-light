@@ -236,6 +236,41 @@ class FlamingoModelsTest {
     }
 
     @Test
+    fun theFourFinishedStatusesAreCompleted() {
+        listOf("checkmate", "stalemate", "draw", "resigned").forEach { status ->
+            assertTrue(game(status).isCompleted, status)
+        }
+    }
+
+    @Test
+    fun waitingAndActiveGamesAreNotCompleted() {
+        assertFalse(game("waitingForOpponent").isCompleted)
+        assertFalse(game("active").isCompleted)
+    }
+
+    @Test
+    fun anUnknownOrWrongCaseStatusIsNotCompleted() {
+        // As iOS's `GameStatus(rawValue:) ?? false`: exact, case-sensitive match only.
+        assertFalse(game("timedOut").isCompleted)
+        assertFalse(game("Checkmate").isCompleted)
+        assertFalse(game("").isCompleted)
+    }
+
+    @Test
+    fun aFinishedGameInTheListBodyReadsAsCompleted() {
+        // GET /flamingo/games?archived=false returns finished games alongside running ones.
+        val body = """[{"id":"A","fen":"f","status":"resigned","createdAt":"x","updatedAt":"2026-12-02T10:00:00Z",""" +
+            """"whitePlayerID":"W","blackPlayerID":"B","gameOrigin":"iMessage","archivedByWhite":false,""" +
+            """"archivedByBlack":true},{"id":"B","fen":"f","status":"active","createdAt":"x",""" +
+            """"updatedAt":"2026-12-01T10:00:00Z","whitePlayerID":"W","blackPlayerID":"B"}]"""
+
+        val games = json.decodeFromString<List<Game>>(body)
+
+        assertTrue(games[0].isCompleted)
+        assertFalse(games[1].isCompleted)
+    }
+
+    @Test
     fun humanizesUnknownStatus() {
         // A status this build doesn't know about must still read as words, not camelCase.
         assertEquals("timed out", game("timedOut").statusLabel("W"))
