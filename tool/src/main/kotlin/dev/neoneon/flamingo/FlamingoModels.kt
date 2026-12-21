@@ -28,10 +28,45 @@ fun Game.isArchivedBy(playerId: String?): Boolean =
         (archivedByBlack && samePlayer(playerId, blackPlayerID))
 
 /**
+ * Mirrors the server's `FlamingoGame.Status` and iOS's `GameStatus`. A status this build doesn't
+ * know maps to `null`, which counts as not completed — as on iOS, a status added server-side
+ * only costs the finished-game treatment until this catches up.
+ */
+internal enum class GameStatus(val wire: String) {
+    WaitingForOpponent("waitingForOpponent"),
+    Active("active"),
+    Checkmate("checkmate"),
+    Stalemate("stalemate"),
+    Draw("draw"),
+    Resigned("resigned");
+
+    /** The four the server lets a player archive — a game with nothing left to play. */
+    val isCompleted: Boolean
+        get() = when (this) {
+            WaitingForOpponent, Active -> false
+            Checkmate, Stalemate, Draw, Resigned -> true
+        }
+
+    companion object {
+        /** Exact, case-sensitive match, like Swift's `GameStatus(rawValue:)`. */
+        fun fromWire(status: String): GameStatus? = entries.firstOrNull { it.wire == status }
+    }
+}
+
+internal val Game.gameStatus: GameStatus? get() = GameStatus.fromWire(status)
+
+/**
+ * Whether the game has ended: checkmate, stalemate, a draw or a resignation, as the server holds
+ * it. The same rule as iOS's `GameDTO.isCompleted`; an unknown status is not completed.
+ */
+val Game.isCompleted: Boolean get() = gameStatus?.isCompleted ?: false
+
+/**
  * The raw backend status rendered for humans — `waitingForOpponent` is no way to talk to
  * someone. `active` only means "in progress", so it's resolved against [playerId] into whose
- * move it actually is. The server declares checkmate/stalemate but never writes them today;
- * they're handled anyway, and anything unrecognized falls back to the split camelCase word.
+ * move it actually is. The finished statuses (checkmate, stalemate, draw, resigned) keep their
+ * own word — the server's move recorder writes checkmate and stalemate when a move ends the game —
+ * and anything unrecognized falls back to the split camelCase word.
  */
 fun Game.statusLabel(playerId: String?): String = when (status) {
     "waitingForOpponent" -> "waiting for opponent"
