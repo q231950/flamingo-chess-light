@@ -178,6 +178,7 @@ private fun ArchiveContent(
                         .fillMaxWidth()
                         .padding(start = 1f.gridUnitsAsDp()),
                 ) {
+                    // SectionHeading / SectionNote are shared with the Games list (ListSections.kt).
                     SectionHeading("REMOTE GAMES")
                     OnlineGames(online = state.online, onOpen = onOpenOnlineGame)
                     SectionHeading("LOCAL GAMES", modifier = Modifier.padding(top = 1f.gridUnitsAsDp()))
@@ -226,30 +227,6 @@ private fun LocalGames(games: List<ArchivedHotSeatGame>, onOpen: (ArchivedHotSea
             )
         }
     }
-}
-
-@Composable
-private fun SectionHeading(text: String, modifier: Modifier = Modifier) {
-    LightText(
-        text = text,
-        variant = LightTextVariant.Detail,
-        lighten = true,
-        modifier = modifier,
-    )
-}
-
-// Stands in for a group's rows. Lightened, so it doesn't read as a row that could be opened.
-@Composable
-private fun SectionNote(text: String) {
-    LightText(
-        text = text,
-        variant = LightTextVariant.Copy,
-        lighten = true,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(end = 1f.gridUnitsAsDp())
-            .padding(vertical = 0.75f.gridUnitsAsDp()),
-    )
 }
 
 /** Titled with the result: both colors sat at the same phone, so there is no opponent to name. */

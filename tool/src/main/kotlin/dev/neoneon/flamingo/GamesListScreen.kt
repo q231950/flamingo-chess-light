@@ -57,7 +57,13 @@ class GamesListViewModel(
             val games: List<Game>,
             val playerId: String,
             val names: Map<String, String> = emptyMap(),
-        ) : State()
+        ) : State() {
+            /**
+             * [games] split into Current Games and Past Games. Derived, so [games] stays the one
+             * source and republishing with names needs nothing more.
+             */
+            val sections: GamesSections get() = games.sections()
+        }
         data class Error(val message: String) : State()
         /**
          * The service is `disabled`: the message is the screen, and there is nothing to list.
@@ -194,6 +200,34 @@ class GamesListScreen(sealedActivity: SealedLightActivity) :
         })
     }
 
+    /** One section's rows, or [emptyNote] in their place. The rows are the same in both sections. */
+    @Composable
+    private fun GamesSection(
+        games: List<Game>,
+        emptyNote: String,
+        loaded: GamesListViewModel.State.Loaded,
+    ) {
+        if (games.isEmpty()) {
+            SectionNote(emptyNote)
+            return
+        }
+        games.forEach { game ->
+            GameListRow(
+                game = game,
+                playerId = loaded.playerId,
+                names = loaded.names,
+                modifier = Modifier
+                    // Finished games open in the same screen as active ones — GameView replays
+                    // the move log, so it's the only place that can tell a checkmate from an
+                    // ordinary position, and it presents the ending.
+                    .clickable {
+                        navigateTo(screenFactory = { GameView(it, game.id) })
+                    }
+                    .padding(vertical = 0.75f.gridUnitsAsDp()),
+            )
+        }
+    }
+
     @Composable
     override fun Content() {
         val themeColors by LightThemeController.colors.collectAsState()
@@ -317,28 +351,32 @@ class GamesListScreen(sealedActivity: SealedLightActivity) :
                                     .fillMaxWidth(),
                             )
                         } else {
+                            // Split locally, as iOS does: current games first — they are the ones
+                            // waiting on a move — then the finished ones. Both sections always
+                            // show; an empty one shows its note. One scroll, so "the ones below"
+                            // in Current Games' note stays true.
+                            val sections = current.sections
                             LightScrollView(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
                                     .padding(start = 1f.gridUnitsAsDp()),
                             ) {
-                                current.games.forEach { game ->
-                                    GameListRow(
-                                        game = game,
-                                        playerId = current.playerId,
-                                        names = current.names,
-                                        modifier = Modifier
-                                            // Finished games open in the same screen as active
-                                            // ones — GameView replays the move log, so it's the
-                                            // only place that can tell a checkmate from an
-                                            // ordinary position, and it presents the ending.
-                                            .clickable {
-                                                navigateTo(screenFactory = { GameView(it, game.id) })
-                                            }
-                                            .padding(vertical = 0.75f.gridUnitsAsDp()),
-                                    )
-                                }
+                                SectionHeading(CURRENT_GAMES_TITLE)
+                                GamesSection(
+                                    games = sections.current,
+                                    emptyNote = NO_CURRENT_GAMES_NOTE,
+                                    loaded = current,
+                                )
+                                SectionHeading(
+                                    PAST_GAMES_TITLE,
+                                    modifier = Modifier.padding(top = 1f.gridUnitsAsDp()),
+                                )
+                                GamesSection(
+                                    games = sections.past,
+                                    emptyNote = NO_PAST_GAMES_NOTE,
+                                    loaded = current,
+                                )
                             }
                         }
                     }

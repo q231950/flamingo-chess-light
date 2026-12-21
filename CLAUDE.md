@@ -89,10 +89,11 @@ the SDK supplies the back button. Screens come in `LightScreen` / `LightViewMode
 | `FlamingoPush` | The push body, `shouldNotify` (skip the game on screen), `shouldPost` (and only while notifications are on), `OpenGame`, `ToolContext`, `PostedNotification` |
 | `NotificationsToggle` / `NotificationsSettingStore` (port) / `DataStoreNotificationsSettingStore` (adapter) | Settings → Notifications: off by default, the permission asked only on turning it on, the text under the toggle (`NotificationsSetting.kt`) |
 | `PushRegistrar` / `PushDeviceApi` (port) / `PushRegistrationStore` (port) / `DataStorePushRegistrationStore` (adapter) | Registering, swapping and dropping the UnifiedPush endpoint on the server (`PushRegistration.kt`) |
-| `GamesListScreen` / `GameListRow` | The tool's home: the player's games and what their status means |
+| `GamesListScreen` / `GameListRow` / `GamesListSections` | The tool's home: the player's games, split into CURRENT GAMES and PAST GAMES (see Games list below), and what their status means |
+| `ListSections` | `SectionHeading` / `SectionNote`, shared by the Games list and the archive |
 | `RemoteGameScreen` / `CreateGameScreen` / `JoinByPhraseScreen` / `LightCodeInput` | REMOTE in the Games bottom bar: invite-code create and join, OTP-style per-letter entry |
 | `SharePhrase` | Sharing the invite code from inside a game |
-| `GameView` / `ChessBoard` | The board, its ViewModel, and rendering (a newspaper diagram — hatched dark squares on newsprint — check highlight, last move framed (dashed from, solid to), selection framed in ink, targets dotted in light grey) |
+| `GameView` / `ChessBoard` | The board, its ViewModel, and rendering (a newspaper diagram — hatched dark squares on newsprint, iOS's piece set (see The pieces) — check highlight, last move framed (dashed from, solid to), selection framed in ink, targets dotted in light grey) |
 | `GameActions` / `GameOutcome` | Draw offer/answer/decline, resign, the delete confirmation's text, and how a game ended |
 | `GamePanes` | Promotion picker, action row and centered message, shared by `GameView` and `HotSeatScreen` |
 | `HotSeatScreen` / `HotSeatGameModel` | "Local": two players on one phone, offline — see Hot seat below |
@@ -113,6 +114,46 @@ the SDK supplies the back button. Screens come in `LightScreen` / `LightViewMode
 Keep the transport behind the `LiveTransport` port — `KtorLiveTransport` is the only thing
 that should know about Ktor websockets. The iOS side mirrors this split
 (`LiveTransport` / `URLSessionLiveTransport`), so the two clients stay comparable.
+
+## Games list
+
+The live list (`GET /flamingo/games?archived=false`) holds running and finished games alike;
+`GamesListScreen` splits it locally, as iOS's `ContentView` does: **CURRENT GAMES** first, then
+**PAST GAMES**, on one scroll (`GamesListSections.kt`).
+
+- **The rule is `Game.isCompleted`**, mirroring iOS's `GameStatus.isCompleted`: completed ⇔ the
+  server's `status` is exactly `checkmate`, `stalemate`, `draw` or `resigned` — the statuses a seat
+  may archive. `waitingForOpponent`, `active`, a wrong-case or an unknown status are current.
+  Repetition / fifty-move / too-few-pieces draws stay `active` on the server, so they stay current
+  here and on iOS.
+- Each section keeps the server's `updatedAt`-descending order. Both sections show once there is a
+  game, an empty one with its note; no games at all is still `EmptyGamesNote`.
+- The words are iOS's; the headings' casing is the Light platform's (upper-case small labels, like
+  the archive's REMOTE GAMES). The SDK has no section component for tools, so `SectionHeading` /
+  `SectionNote` (`ListSections.kt`) are ours.
+- Not ported from iOS: re-reading the list on a push, opening a past game as a replay (every game
+  opens `GameView`), the seat-relative "You won" / "You lost" (rows keep `statusLabel`), swipe
+  actions and pull to refresh.
+
+## The pieces
+
+The board draws iOS's newspaper piece set, not font glyphs: `tool/src/main/res/drawable/`
+`piece_<color><kind>.xml` (`piece_wk` … `piece_bp`, iOS's asset names) and, under a piece on a
+hatched square, `piece_halo_<kind>.xml`, its silhouette grown in paper so the hatching stops short
+of the outline. `NewspaperPiece` in `ChessBoard` draws both, 83% of the square
+(`PIECE_SQUARE_SHARE`), the halo the same size as its piece so they line up. That's smaller than
+iOS's 92% on purpose: the owner chose it looking at the board on the Light's screen. The promotion
+picker shows the same pieces, at the same share, on a newsprint square.
+
+- **They are generated, by flamingo's `scripts/generate_chess_pieces.py`** — edit that, never the
+  XML. The copy here is committed, so nothing builds against a flamingo checkout (and Light's
+  builder only sees `tool/src/main/res` anyway). To refresh, from a flamingo checkout next to this
+  one: `scripts/generate_chess_pieces.py --android ../flamingo-chess-light/tool/src/main/res/drawable`,
+  then commit here. It replaces every `piece_*.xml` and touches nothing else.
+- What the Light draws differently from iOS is the script's `light` profile: hatching coarser and
+  heavier (iOS's would turn grey on 120 px squares), and the board's `NEWSPRINT_PAPER` as paper.
+  Changing `NEWSPRINT_PAPER` means changing the profile and regenerating —
+  `NewspaperPieceTest` fails until the drawables use only `NEWSPRINT_INK` / `NEWSPRINT_PAPER`.
 
 ## Hot seat
 
@@ -244,8 +285,9 @@ the half-move the actor would have played next.
 - **The board ignores the LightOS theme.** It is always an old newspaper diagram: black ink on
   almost-white newsprint (`NEWSPRINT_INK` / `NEWSPRINT_PAPER` in `ChessBoard`), dark squares
   hatched. Draw on it in those, never in `LightThemeTokens.colors.content` — that is white in the
-  dark theme. A piece on a hatched square is ringed in the square's own ground, so the hatching
-  stops short of its outline (iOS's `docs/design/newspaper-pieces` preview does the same).
+  dark theme. A piece on a hatched square is ringed in the square's own ground
+  (`piece_halo_<kind>`, see The pieces), so the hatching stops short of its outline (iOS's
+  `docs/design/newspaper-pieces` preview does the same).
 - **`fen` is the position a move was played *from*, not the one it produced.** That holds
   for the socket frame, the URL contract, and `MoveDTO.fenAfter` (a misnomer kept for wire
   compatibility). The receiver seeds from `fen` and replays `lan` on top.

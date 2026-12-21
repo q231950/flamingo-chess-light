@@ -20,10 +20,11 @@ five-letter code like `ADKRF`. Text it to a friend. They pick **Join by code**, 
 letters, and the game is on.
 
 While you both have the game open, moves arrive the moment they are made. When you don't, the
-game simply waits — the Games list tells you whose turn it is, and how long it has been. Want to
-know without looking? Turn on **Flamingo Chess → Settings → Notifications**, and your opponent's
-moves arrive as a notification. It's silent: you'll only see it once you activate the Light
-Phone screen. Notifications are off until you turn them on.
+game simply waits — the Games list tells you whose turn it is, and how long it has been. Games
+still being played are listed first, under **CURRENT GAMES**; the ones that have ended move down
+to **PAST GAMES**. Want to know without looking? Turn on **Flamingo Chess → Settings →
+Notifications**, and your opponent's moves arrive as a notification. It's silent: you'll only see
+it once you activate the Light Phone screen. Notifications are off until you turn them on.
 
 ## Or the person across the table
 
