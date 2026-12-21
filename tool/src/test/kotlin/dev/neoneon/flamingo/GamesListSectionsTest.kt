@@ -93,7 +93,7 @@ class GamesListSectionsTest {
     @Test
     fun theHeadingsAreIosWordsInTheLightPlatformsCasing() {
         // iOS writes "Current Games" / "Past Games"; LightOS writes its section labels upper-case,
-        // as the archive's ONLINE GAMES / LOCAL GAMES are.
+        // as the archive's REMOTE GAMES / LOCAL GAMES are.
         assertEquals("CURRENT GAMES", CURRENT_GAMES_TITLE)
         assertEquals("PAST GAMES", PAST_GAMES_TITLE)
         assertEquals("Current Games".uppercase(), CURRENT_GAMES_TITLE)

@@ -137,7 +137,7 @@ The strings live as constants (`CURRENT_GAMES_TITLE`, `PAST_GAMES_TITLE`,
 Games above Past Games (3c). A layout that puts Past Games anywhere else — a second screen, a
 toggle in the bottom bar — would make the iOS sentence wrong, so this plan doesn't.
 
-**Casing.** The archive's own section headings are upper-case (`"ONLINE GAMES"`, `"LOCAL GAMES"`
+**Casing.** The archive's own section headings are upper-case (`"REMOTE GAMES"`, `"LOCAL GAMES"`
 in `ArchiveScreen`), the tool's habit for small grey labels. iOS's are title case, and iOS itself
 shows them upper-case only because a plain `List` section header does so on its own. This plan
 keeps the iOS strings exactly as written (`Current Games`, `Past Games`) — see open question A.
@@ -231,7 +231,7 @@ Past Games                             (heading, top padding 1 grid unit)
 
 - **One `LightScrollView`**, as today, holding: heading `Current Games`; its rows or its note;
   heading `Past Games` (with `padding(top = 1f.gridUnitsAsDp())`); its rows or its note. Same
-  shape as `ArchiveContent`'s Online / Local sections, so the two screens read alike. One scroll
+  shape as `ArchiveContent`'s Remote / Local sections, so the two screens read alike. One scroll
   rather than two screens or a toggle: the Light Phone has no swipe or segmented controls, the
   SDK supplies only the back button, and the iOS note "the ones below" needs them stacked.
 - **Headings and notes reuse the archive's styling.** `SectionHeading` and `SectionNote` are
@@ -353,7 +353,7 @@ sections; scrolling past the Current Games rows to Past Games; TalkBack reading 
 
 A. **Heading casing.** Keep `Current Games` / `Past Games` as iOS writes them (this plan), or
    show them upper-case (`CURRENT GAMES` / `PAST GAMES`) to match the archive's
-   `ONLINE GAMES` / `LOCAL GAMES`? The words are the same either way; the latter is what an iOS
+   `REMOTE GAMES` / `LOCAL GAMES`? The words are the same either way; the latter is what an iOS
    list header shows on screen anyway.
 B. **Refresh on push.** Re-read the list when a push arrives while it's on top (3e), so a game
    the opponent ends moves to Past Games without leaving the screen? Needs trying on a device:

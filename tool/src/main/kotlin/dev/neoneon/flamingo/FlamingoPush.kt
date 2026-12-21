@@ -78,7 +78,7 @@ internal fun shouldPost(push: FlamingoPush, openGameId: String?, notificationsEn
     notificationsEnabled && shouldNotify(push, openGameId)
 
 /**
- * The online game on screen right now, if any: set while a [GameView] is showing with the tool in
+ * The remote game on screen right now, if any: set while a [GameView] is showing with the tool in
  * the foreground, cleared when it hides, the app pauses, or the screen goes away.
  */
 internal object OpenGame {

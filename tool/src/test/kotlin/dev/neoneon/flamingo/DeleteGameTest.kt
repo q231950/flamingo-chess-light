@@ -9,7 +9,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * Deleting a finished online game: when the game screen offers it, and what its confirmation says.
+ * Deleting a finished remote game: when the game screen offers it, and what its confirmation says.
  * The request itself is signed with the AndroidKeyStore key, so it is checked on a device.
  */
 class DeleteGameTest {

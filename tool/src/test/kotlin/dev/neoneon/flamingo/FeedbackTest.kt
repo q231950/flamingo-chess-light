@@ -1,0 +1,40 @@
+package dev.neoneon.flamingo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** The Feedback screen shows the email address as plain text and describes the app. */
+class FeedbackTest {
+
+    @Test
+    fun showsTheFlamingoAddress() {
+        assertEquals("flamingo@neoneon.dev", Feedback.ADDRESS)
+    }
+
+    @Test
+    fun invitationShowsTheAddressAsPlainText() {
+        assertTrue(Feedback.ADDRESS in Feedback.INVITATION)
+        assertFalse("mailto" in Feedback.INVITATION.lowercase())
+    }
+
+    @Test
+    fun invitesFeedbackSuggestionsAndQuestions() {
+        assertTrue("Feedback" in Feedback.INVITATION)
+        assertTrue("suggestions" in Feedback.INVITATION)
+        assertTrue("questions" in Feedback.INVITATION)
+    }
+
+    @Test
+    fun thanksThePersonForReachingOut() {
+        assertEquals("Thanks for reaching out.", Feedback.THANKS)
+    }
+
+    @Test
+    fun describesFlamingoChessInTheTermsTheAppUses() {
+        assertTrue("Flamingo Chess" in Feedback.DESCRIPTION)
+        assertTrue("remotely" in Feedback.DESCRIPTION)
+        assertFalse("online" in Feedback.DESCRIPTION.lowercase())
+    }
+}

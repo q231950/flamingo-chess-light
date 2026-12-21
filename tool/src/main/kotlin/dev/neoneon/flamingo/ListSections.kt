@@ -11,7 +11,7 @@ import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 
 // Section headings and notes for the tool's grouped lists — the Games list's Current / Past Games
-// and the archive's Online / Local Games. The SDK has no section component for tools, so these are
+// and the archive's Remote / Local Games. The SDK has no section component for tools, so these are
 // ours, built from LightText.
 
 /**

@@ -121,8 +121,8 @@ the whole control: on/off is its only state.
 **The text.** iOS shows (flamingo, `Checkmate/FlamingoChess/SettingsView.swift`,
 `notificationsFooter`, same on `main`):
 
-> Get a notification when your opponent moves, offers a draw, answers yours or resigns in an
-> online game.
+> Get a notification when your opponent moves, offers a draw, answers yours or resigns in a
+> remote game.
 
 and, when the system has notifications off:
 
@@ -133,8 +133,8 @@ point that the notification is silent. Shown under the toggle in `LightTextVaria
 `lighten = true` (as `LegalDocScreen`'s eyebrow); `notificationsDescription` in
 `NotificationsSetting.kt`:
 
-> Get a notification when your opponent moves, offers a draw, answers yours or resigns in an
-> online game. It's silent, you'll only see it once you activate the Light Phone screen.
+> Get a notification when your opponent moves, offers a draw, answers yours or resigns in a
+> remote game. It's silent, you'll only see it once you activate the Light Phone screen.
 
 (Given with a curly apostrophe in "you’ll"; the tool's strings use straight apostrophes
 throughout, so the code has "you'll".) The screen already stays off (section 4). "Silent" in the

@@ -2,7 +2,7 @@ package dev.neoneon.flamingo
 
 // The Games list's two sections, as iOS's `ContentView` has them. The words mirror iOS word for
 // word; the casing of the headings follows the Light platform instead — small grey labels are
-// upper-case on LightOS, as the archive's ONLINE GAMES / LOCAL GAMES are. (An iOS `List` section
+// upper-case on LightOS, as the archive's REMOTE GAMES / LOCAL GAMES are. (An iOS `List` section
 // header shows upper-case on screen too.) The notes are sentences and keep iOS's text exactly,
 // em dash included.
 

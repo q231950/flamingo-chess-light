@@ -33,7 +33,7 @@ import kotlinx.coroutines.flow.update
 
 /**
  * An archived local game, stepped through from its moves. Opens on the final position, the way a
- * finished online game does, with white at the bottom: no one player sat at this board.
+ * finished remote game does, with white at the bottom: no one player sat at this board.
  *
  * Mirrors iOS's `HotSeatReplayView`. The screen's result is the id of a game to delete — the
  * archive screen does the deleting, since it holds the list the game has to leave.

@@ -1,6 +1,6 @@
 package dev.neoneon.flamingo
 
-/** The online half of the archive. It comes from the server, so it can be loading, closed or failed. */
+/** The remote half of the archive. It comes from the server, so it can be loading, closed or failed. */
 sealed interface OnlineArchive {
     data object Loading : OnlineArchive
 
@@ -18,8 +18,8 @@ sealed interface OnlineArchive {
 }
 
 /**
- * What [ArchiveScreen] shows: online games this seat archived, read from the server, and local
- * games saved on this phone. Mirrors iOS's `ArchiveView`, Online first.
+ * What [ArchiveScreen] shows: remote games this seat archived, read from the server, and local
+ * games saved on this phone. Mirrors iOS's `ArchiveView`, Remote first.
  */
 data class ArchiveState(
     val online: OnlineArchive = OnlineArchive.Loading,
