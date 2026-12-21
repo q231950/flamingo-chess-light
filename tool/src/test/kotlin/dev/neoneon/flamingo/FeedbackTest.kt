@@ -5,21 +5,18 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** Where the Feedback screen sends mail, and that it describes the app. */
+/** The Feedback screen shows the email address as plain text and describes the app. */
 class FeedbackTest {
 
     @Test
-    fun writesToTheFlamingoAddress() {
+    fun showsTheFlamingoAddress() {
         assertEquals("flamingo@neoneon.dev", Feedback.ADDRESS)
     }
 
     @Test
-    fun mailtoLinkTargetsTheAddressWithAnEscapedSubject() {
-        assertEquals(
-            "mailto:flamingo@neoneon.dev?subject=Flamingo%20Chess%20feedback",
-            Feedback.mailtoUri,
-        )
-        assertFalse(Feedback.mailtoUri.contains(' '))
+    fun invitationShowsTheAddressAsPlainText() {
+        assertTrue(Feedback.ADDRESS in Feedback.INVITATION)
+        assertFalse("mailto" in Feedback.INVITATION.lowercase())
     }
 
     @Test

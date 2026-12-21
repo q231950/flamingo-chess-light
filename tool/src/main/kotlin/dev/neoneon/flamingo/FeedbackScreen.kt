@@ -9,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.ui.LightBarButton
@@ -24,10 +23,9 @@ import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 
-/** What the Feedback screen says and where its email goes. Plain data, so it can be tested. */
+/** What the Feedback screen says. Plain data, so it can be tested. */
 object Feedback {
     const val ADDRESS = "flamingo@neoneon.dev"
-    const val SUBJECT = "Flamingo Chess feedback"
 
     const val EYEBROW = "FEEDBACK"
     const val HEADLINE = "Tell us what you think."
@@ -35,19 +33,15 @@ object Feedback {
         "Flamingo Chess is chess for two, on this phone or remotely. Play on one phone with a " +
             "friend, or send an invite code and play a game across any distance."
     const val INVITATION =
-        "Feedback, suggestions or questions about Flamingo Chess — write to us, about anything."
-
-    /** `mailto:` link that opens a new message to [ADDRESS] with [SUBJECT] filled in. */
-    val mailtoUri: String = "mailto:$ADDRESS?subject=${SUBJECT.replace(" ", "%20")}"
+        "Feedback, suggestions or questions about Flamingo Chess? Send us an email at $ADDRESS."
 }
 
-/** Reached from Flamingo Chess → Feedback: a short word about Flamingo Chess and a way to write to its makers. */
+/** Reached from Flamingo Chess → Feedback: a short word about Flamingo Chess and the address to email its makers (plain text, not tappable). */
 class FeedbackScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(sealedActivity) {
 
     @Composable
     override fun Content() {
         val themeColors by LightThemeController.colors.collectAsState()
-        val uriHandler = LocalUriHandler.current
 
         LightTheme(colors = themeColors) {
             Column(
@@ -94,15 +88,6 @@ class FeedbackScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Un
                         text = Feedback.INVITATION,
                         variant = LightTextVariant.Copy,
                         modifier = Modifier.padding(vertical = 0.5f.gridUnitsAsDp()),
-                    )
-                    InfoRow(title = "Write an email") {
-                        // No mail app on the phone throws; the address below is then still readable.
-                        runCatching { uriHandler.openUri(Feedback.mailtoUri) }
-                    }
-                    LightText(
-                        text = Feedback.ADDRESS,
-                        variant = LightTextVariant.Detail,
-                        lighten = true,
                     )
                 }
             }

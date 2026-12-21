@@ -41,7 +41,7 @@ Reset the board and play again.
   your opponent's, or none (**Flamingo Chess → Settings → Board**).
 - You play under a name like `blueberry764`, so a game reads "blueberry764 vs orange489". Change
   yours under **Flamingo Chess → Account**.
-- Feedback, suggestions or questions? **Flamingo Chess → Feedback** opens an email to flamingo@neoneon.dev.
+- Feedback, suggestions or questions? **Flamingo Chess → Feedback** shows the address to email: flamingo@neoneon.dev (plain text; the Light Phone has no mail link support).
 
 ## Keep the games worth keeping
 

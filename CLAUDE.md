@@ -108,7 +108,7 @@ the SDK supplies the back button. Screens come in `LightScreen` / `LightViewMode
 | `SettingsScreen` | Settings, reached from Flamingo Chess: Board (with `BOARD_SETTINGS_DETAIL` under it, so the row reads as a way in), and the Notifications toggle (`LightIcons.TOGGLE_STATE_ON` / `TOGGLE_STATE_OFF`, drawn like LightOS's own toggle rows) |
 | `BoardSettingsScreen` / `LastMoveVisibility` | Settings → Board: last-move marking (`Hidden` / `Latest` / `OpponentOnly`) |
 | `InfoScreen` | Titled "Flamingo Chess" (it was Info), behind the ellipsis in the Games top bar: Account first, then Archive, Settings, Feedback, and the legal docs |
-| `FeedbackScreen` / `Feedback` | Flamingo Chess → Feedback: a short description of Flamingo Chess and a `mailto:` link (via Compose's `LocalUriHandler`; the SDK has no mail API) to flamingo@neoneon.dev. Text and link live in `Feedback`, which `FeedbackTest` pins |
+| `FeedbackScreen` / `Feedback` | Flamingo Chess → Feedback: a short description of Flamingo Chess and plain, non-interactive text inviting feedback, suggestions or questions by email to flamingo@neoneon.dev (no `mailto:` link; the Light Phone has no mailto support). Text lives in `Feedback`, which `FeedbackTest` pins |
 
 Keep the transport behind the `LiveTransport` port — `KtorLiveTransport` is the only thing
 that should know about Ktor websockets. The iOS side mirrors this split
