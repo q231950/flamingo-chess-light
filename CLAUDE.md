@@ -105,11 +105,11 @@ the SDK supplies the back button. Screens come in `LightScreen` / `LightViewMode
 | `LiveTransport` (port) / `KtorLiveTransport` (adapter) | The live WebSocket |
 | `PlayerIdentity` | One player ID per installation, in DataStore, plus its server registration and cached display name |
 | `PlayerKeyStore` / `SignedRequestPayload` | The AndroidKeyStore signing key, and the canonical payload every signed request agrees on |
-| `AccountScreen` | This install's display name — view and rename, reached from Flamingo Chess |
-| `SettingsScreen` | Settings, reached from Flamingo Chess: Board (with `BOARD_SETTINGS_DETAIL` under it, so the row reads as a way in), and the Notifications toggle (`LightIcons.TOGGLE_STATE_ON` / `TOGGLE_STATE_OFF`, drawn like LightOS's own toggle rows) |
+| `AccountScreen` | This install's display name — view and rename, reached from Flamingo Chess → Settings |
+| `SettingsScreen` | Settings, reached from Flamingo Chess: Account (`ACCOUNT_SETTINGS_DETAIL` under it), Board (with `BOARD_SETTINGS_DETAIL` under it, so the row reads as a way in), and the Notifications toggle (`LightIcons.TOGGLE_STATE_ON` / `TOGGLE_STATE_OFF`, drawn like LightOS's own toggle rows) |
 | `BoardSettingsScreen` / `LastMoveVisibility` | Settings → Board: last-move marking (`Hidden` / `Latest` / `OpponentOnly`) |
-| `InfoScreen` | Titled "Flamingo Chess" (it was Info), behind the ellipsis in the Games top bar: Account first, then Archive, Settings, Feedback, and the legal docs |
-| `FeedbackScreen` / `Feedback` | Flamingo Chess → Feedback: a short description of Flamingo Chess and plain, non-interactive text inviting feedback, suggestions or questions by email to flamingo@neoneon.dev (no `mailto:` link; the Light Phone has no mailto support). Text lives in `Feedback`, which `FeedbackTest` pins |
+| `InfoScreen` | Titled "Flamingo Chess" (it was Info), behind the ellipsis in the Games top bar: Archive, Settings, Feedback, and the legal docs |
+| `FeedbackScreen` / `Feedback` | Flamingo Chess → Feedback: a short description of Flamingo Chess (in a scroll view) and plain, non-interactive text inviting feedback, suggestions or questions by email to flamingo@neoneon.dev (no `mailto:` link; the Light Phone has no mailto support). Text lives in `Feedback`, which `FeedbackTest` pins |
 
 Keep the transport behind the `LiveTransport` port — `KtorLiveTransport` is the only thing
 that should know about Ktor websockets. The iOS side mirrors this split
@@ -310,7 +310,7 @@ the half-move the actor would have played next.
   quoted JSON string, so the body hash would describe bytes the server never received.
 - **The key is device-bound and cannot be migrated.** AndroidKeyStore keys are
   non-extractable and excluded from backup, and Block Store needs Play Services the LPIII
-  does not have. A new handset means a new key and a new profile; the Account screen says so.
+  does not have. A new handset means a new key and a new profile; the Account screen (Settings → Account) says so.
   (iOS differs — there the key rides iCloud Keychain.) The only migration path is key
   rotation signed by the old device while it still works.
 - **Every player has a display name**, so a game is titled `"blueberry764 vs orange489"`

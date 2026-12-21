@@ -41,7 +41,7 @@ Reset the board and play again.
 - A king in check is marked. The last move can be marked on the board — every last move, only
   your opponent's, or none (**Flamingo Chess → Settings → Board**).
 - You play under a name like `blueberry764`, so a game reads "blueberry764 vs orange489". Change
-  yours under **Flamingo Chess → Account**.
+  yours under **Flamingo Chess → Settings → Account**.
 - Feedback, suggestions or questions? **Flamingo Chess → Feedback** shows the address to email: flamingo@neoneon.dev (plain text; the Light Phone has no mail link support).
 
 ## Keep the games worth keeping

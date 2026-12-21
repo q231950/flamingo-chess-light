@@ -140,7 +140,7 @@ class AccountViewModel(
 /**
  * This installation's display name — what opponents see beside their own in a game title.
  *
- * Reached from Flamingo Chess. Editing opens the SDK's full-screen text editor rather than an
+ * Reached from Flamingo Chess → Settings. Editing opens the SDK's full-screen text editor rather than an
  * inline field: LightOS puts the keyboard on the screen, so a name is typed on a page of its own
  * the same way an invite code is (see [JoinByPhraseScreen]).
  */
@@ -240,7 +240,7 @@ class AccountScreen(sealedActivity: SealedLightActivity) :
                         // a replacement handset starts a new profile. Better here than as a
                         // support surprise.
                         LightText(
-                            text = "This name is tied to this phone. A new phone starts fresh.",
+                            text = "This name is tied to this installation. A new install starts fresh.",
                             variant = LightTextVariant.Detail,
                             lighten = true,
                             modifier = Modifier.padding(top = 0.5f.gridUnitsAsDp()),

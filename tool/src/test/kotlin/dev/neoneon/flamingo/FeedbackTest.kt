@@ -27,6 +27,11 @@ class FeedbackTest {
     }
 
     @Test
+    fun thanksThePersonForReachingOut() {
+        assertEquals("Thanks for reaching out.", Feedback.THANKS)
+    }
+
+    @Test
     fun describesFlamingoChessInTheTermsTheAppUses() {
         assertTrue("Flamingo Chess" in Feedback.DESCRIPTION)
         assertTrue("remotely" in Feedback.DESCRIPTION)

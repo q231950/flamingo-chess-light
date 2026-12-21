@@ -55,8 +55,8 @@ enum class LegalDoc(
 }
 
 /**
- * "Flamingo Chess", behind the ellipsis in the Games top bar (it was called Info): this install's
- * [AccountScreen] name first, then the [ArchiveScreen], [SettingsScreen] (board display and
+ * "Flamingo Chess", behind the ellipsis in the Games top bar (it was called Info): the
+ * [ArchiveScreen], [SettingsScreen] (account name, board display and
  * notifications), the [FeedbackScreen], and the legal docs.
  */
 class InfoScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(sealedActivity) {
@@ -87,9 +87,6 @@ class InfoScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(
                         .fillMaxWidth()
                         .padding(start = 1f.gridUnitsAsDp()),
                 ) {
-                    InfoRow(title = "Account") {
-                        navigateTo(screenFactory = { AccountScreen(it) })
-                    }
                     InfoRow(title = "Archive") {
                         navigateTo(screenFactory = { ArchiveScreen(it) })
                     }
