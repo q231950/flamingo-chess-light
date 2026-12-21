@@ -189,7 +189,7 @@ class NotificationsSettingTest {
         // The first sentence is the iOS app's, word for word.
         assertEquals(
             "Get a notification when your opponent moves, offers a draw, answers yours or resigns " +
-                "in an online game. It's silent, you'll only see it once you activate the Light " +
+                "in a remote game. It's silent, you'll only see it once you activate the Light " +
                 "Phone screen.",
             notificationsDescription(refused = false),
         )

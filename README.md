@@ -41,18 +41,19 @@ Reset the board and play again.
   your opponent's, or none (**Flamingo Chess → Settings → Board**).
 - You play under a name like `blueberry764`, so a game reads "blueberry764 vs orange489". Change
   yours under **Flamingo Chess → Account**.
+- Feedback, suggestions or questions? **Flamingo Chess → Feedback** opens an email to flamingo@neoneon.dev.
 
 ## Keep the games worth keeping
 
-Finished games go to **Flamingo Chess → Archive**: online games you archive from their game
+Finished games go to **Flamingo Chess → Archive**: remote games you archive from their game
 actions, and local games you save when they end. Step back through any finished game, move by
 move, with **PREV** and **NEXT**.
 
-Done with an online game for good? **Delete** it from its game actions, from your games or from
+Done with a remote game for good? **Delete** it from its game actions, from your games or from
 the archive. It leaves your lists, and only yours: your opponent still has it.
 
 <p>
-  <img src="docs/screenshots/archive.png" width="260" alt="The archive: online games first, then local games">
+  <img src="docs/screenshots/archive.png" width="260" alt="The archive: remote games first, then local games">
   <img src="docs/screenshots/local-replay.png" width="260" alt="A saved local game replayed from the archive: white won">
 </p>
 
@@ -71,7 +72,7 @@ iPhone, and you enter their code under **REMOTE → Join by code**.
 
 - No account to create, no sign-up, nothing tracked. Flamingo Chess collects no personal
   information.
-- Online moves, draw offers and resignations are stored on the Flamingo Chess server so both of
+- Remote moves, draw offers and resignations are stored on the Flamingo Chess server so both of
   you can see the game. Games and their moves are publicly accessible, and so is your display
   name — don't make it your real name.
 - Local games never leave your phone.

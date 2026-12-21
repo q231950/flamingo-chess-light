@@ -107,7 +107,8 @@ the SDK supplies the back button. Screens come in `LightScreen` / `LightViewMode
 | `AccountScreen` | This install's display name — view and rename, reached from Flamingo Chess |
 | `SettingsScreen` | Settings, reached from Flamingo Chess: Board (with `BOARD_SETTINGS_DETAIL` under it, so the row reads as a way in), and the Notifications toggle (`LightIcons.TOGGLE_STATE_ON` / `TOGGLE_STATE_OFF`, drawn like LightOS's own toggle rows) |
 | `BoardSettingsScreen` / `LastMoveVisibility` | Settings → Board: last-move marking (`Hidden` / `Latest` / `OpponentOnly`) |
-| `InfoScreen` | Titled "Flamingo Chess" (it was Info), behind the ellipsis in the Games top bar: Account first, then Archive, Settings, and the legal docs |
+| `InfoScreen` | Titled "Flamingo Chess" (it was Info), behind the ellipsis in the Games top bar: Account first, then Archive, Settings, Feedback, and the legal docs |
+| `FeedbackScreen` / `Feedback` | Flamingo Chess → Feedback: a short description of Flamingo Chess and a `mailto:` link (via Compose's `LocalUriHandler`; the SDK has no mail API) to flamingo@neoneon.dev. Text and link live in `Feedback`, which `FeedbackTest` pins |
 
 Keep the transport behind the `LiveTransport` port — `KtorLiveTransport` is the only thing
 that should know about Ktor websockets. The iOS side mirrors this split
@@ -141,10 +142,10 @@ Two people, one phone — `LOCAL` in the Games bottom bar, titled "Local" on scr
 
 ## Archive
 
-**Flamingo Chess → Archive** (`ArchiveScreen`), the counterpart of iOS's Settings → Archive: online
+**Flamingo Chess → Archive** (`ArchiveScreen`), the counterpart of iOS's Settings → Archive: remote
 games first, then local ones.
 
-- **Online archiving is per seat and lives on the server.** `GET /flamingo/games?archived=true`
+- **Remote archiving is per seat and lives on the server.** `GET /flamingo/games?archived=true`
   lists it (the live list sends `archived=false`), `POST /flamingo/games/:id/archive` moves a game
   in or out (`FlamingoApi.setArchived`). The opponent's lists never change. Read our flag through
   `Game.isArchivedBy`, which compares with `samePlayer`.
@@ -164,7 +165,7 @@ games first, then local ones.
 - Offered only for endings the server holds as finished (`GameOutcome.isRecordedByServer`): mate,
   stalemate, resignation, agreed draw. Repetition, fifty-move and too-few-pieces draws are found by
   chesskit alone and stay `active` on the server, which refuses to archive them (409).
-- The online half reloads every time the screen shows and closes with the service (`disabled`
+- The remote half reloads every time the screen shows and closes with the service (`disabled`
   shows its message in place of the rows). The local half follows its store as a flow and shows
   whatever the status says.
 - Local rows open `HotSeatReplayScreen`: final position first, PREV/NEXT, white at the bottom.

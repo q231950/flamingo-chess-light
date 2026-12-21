@@ -46,10 +46,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * The finished games put away in the archive, reached from Flamingo Chess: online games this seat
+ * The finished games put away in the archive, reached from Flamingo Chess: remote games this seat
  * archived from their board, and local games saved from a finished Local board.
  *
- * The online half is read from the server, so it closes with the service. The local half never
+ * The remote half is read from the server, so it closes with the service. The local half never
  * touches the server, so it shows whatever the service status says.
  */
 class ArchiveViewModel(dataStore: DataStore<Preferences>) : LightViewModel<Unit>() {
@@ -103,7 +103,7 @@ class ArchiveViewModel(dataStore: DataStore<Preferences>) : LightViewModel<Unit>
                         online.value = OnlineArchive.Loaded(games, playerId, known + names)
                     }
                 },
-                onFailure = { online.value = OnlineArchive.Failed("Couldn't load online games") },
+                onFailure = { online.value = OnlineArchive.Failed("Couldn't load remote games") },
             )
         }
     }
@@ -178,7 +178,7 @@ private fun ArchiveContent(
                         .fillMaxWidth()
                         .padding(start = 1f.gridUnitsAsDp()),
                 ) {
-                    SectionHeading("ONLINE GAMES")
+                    SectionHeading("REMOTE GAMES")
                     OnlineGames(online = state.online, onOpen = onOpenOnlineGame)
                     SectionHeading("LOCAL GAMES", modifier = Modifier.padding(top = 1f.gridUnitsAsDp()))
                     LocalGames(games = state.localGames.orEmpty(), onOpen = onOpenLocalGame)
@@ -195,7 +195,7 @@ private fun OnlineGames(online: OnlineArchive, onOpen: (Game) -> Unit) {
         is OnlineArchive.Unavailable -> SectionNote(online.message.title)
         is OnlineArchive.Failed -> SectionNote(online.message)
         is OnlineArchive.Loaded -> if (online.games.isEmpty()) {
-            SectionNote("No archived online games. Archive a finished game from its game actions.")
+            SectionNote("No archived remote games. Archive a finished game from its game actions.")
         } else {
             online.games.forEach { game ->
                 // The same row as the games list, so a game reads the same in both.
@@ -286,7 +286,7 @@ private fun ColumnScope.EmptyArchiveNote() {
             modifier = Modifier.fillMaxWidth(),
         )
         LightText(
-            text = "Archive a finished game, online or local, from its game actions.",
+            text = "Archive a finished game, remote or local, from its game actions.",
             variant = LightTextVariant.Copy,
             align = TextAlign.Center,
             modifier = Modifier
