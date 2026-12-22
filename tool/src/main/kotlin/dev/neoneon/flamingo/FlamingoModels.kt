@@ -38,12 +38,15 @@ internal enum class GameStatus(val wire: String) {
     Checkmate("checkmate"),
     Stalemate("stalemate"),
     Draw("draw"),
-    Resigned("resigned");
+    Resigned("resigned"),
+
+    /** An invite its creator deleted before anyone joined. Leaves the creator's lists. */
+    Withdrawn("withdrawn");
 
     /** The four the server lets a player archive — a game with nothing left to play. */
     val isCompleted: Boolean
         get() = when (this) {
-            WaitingForOpponent, Active -> false
+            WaitingForOpponent, Active, Withdrawn -> false
             Checkmate, Stalemate, Draw, Resigned -> true
         }
 
@@ -81,6 +84,7 @@ fun Game.statusLabel(playerId: String?): String = when (status) {
     "stalemate" -> "stalemate"
     "draw" -> "draw"
     "resigned" -> "resigned"
+    "withdrawn" -> "withdrawn"
     else -> status.humanized()
 }
 

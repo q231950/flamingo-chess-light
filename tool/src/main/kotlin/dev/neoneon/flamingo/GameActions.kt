@@ -100,11 +100,17 @@ internal fun halfMoveNumber(fen: String): Int {
  * list. From the games list, it's the archive that deleting skips. Both end the same way — there
  * is no undo, and only this seat's lists change; the opponent's don't, whatever they did with it.
  *
+ * An invite no one has joined yet ([isUnclaimed]) says something else again: deleting it withdraws
+ * the invite, so the code a friend may be holding stops working. It can't have been archived, and
+ * there is no opponent whose lists to reassure about. The words are iOS's.
+ *
  * Hand-broken into short lines, like the other confirmations: at the copy style's size, about
  * thirty characters fill the Light Phone's width.
  */
-internal fun deleteConfirmation(isArchived: Boolean): String =
-    if (isArchived) {
+internal fun deleteConfirmation(isArchived: Boolean, isUnclaimed: Boolean = false): String =
+    if (isUnclaimed) {
+        "Your invite will stop working\nand the game leaves\nyour games.\nYou can't bring it back."
+    } else if (isArchived) {
         "Deleting isn't unarchiving.\nThe game leaves your archive\nand can't be brought back.\nOnly your lists change."
     } else {
         "The game leaves your games\nand won't go to your archive.\nIt can't be brought back.\nOnly your lists change."

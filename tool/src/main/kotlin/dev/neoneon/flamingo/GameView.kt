@@ -136,7 +136,8 @@ class GameViewViewModel(
 
     /**
      * Moving a finished game out of the list the screen came from: into this seat's archive, back
-     * out of it, or deleting it from both. One at a time — while one is [Sending], neither action
+     * out of it, or deleting it from both — or withdrawing an invite no one has joined, which
+     * deleting does too. One at a time — while one is [Sending], neither action
      * can start. [Done] sends the screen back to that list, which the game has now left.
      */
     sealed interface ListUpdate {
@@ -223,11 +224,22 @@ class GameViewViewModel(
                 colorOfPlayer(playerId, whitePlayerId, blackPlayerId) != null
 
         /**
+         * An invite no one has taken up yet, and ours to withdraw: the record has loaded, the game
+         * is still on, its other seat is empty, and this device's player holds the one that isn't.
+         * The server holds such a game as `waitingForOpponent`.
+         */
+        val isUnclaimed: Boolean
+            get() = !isLoading && outcome == null && hasOpenSeat &&
+                colorOfPlayer(playerId, whitePlayerId, blackPlayerId) != null
+
+        /**
          * Deleting takes the game out of this seat's lists for good — the live one or the archive,
          * whichever it is in. Any game that can be archived can be deleted, archived or not: the
-         * server refuses the same games for both.
+         * server refuses the same finished games for both. So can an [isUnclaimed] invite, which
+         * can't be archived: deleting it withdraws the invite, and its code stops working. A game
+         * in play can't be deleted at all (the server answers 409).
          */
-        val canDelete: Boolean get() = canArchive
+        val canDelete: Boolean get() = canArchive || isUnclaimed
 
         /** Resigning is gated on terminality alone: you may concede on the opponent's clock. */
         val canResign: Boolean
@@ -701,10 +713,14 @@ class GameViewViewModel(
         }
     }
 
-    /** The ellipsis: shows the pane, or puts it away again. */
+    /**
+     * The ellipsis: shows the pane, or puts it away again. A failed archive's or delete's message
+     * is retired on the way — the pane is where the player tries again.
+     */
     fun toggleNotifications() {
         _state.update {
             it.copy(
+                listUpdate = if (it.listUpdate is ListUpdate.Failed) ListUpdate.Idle else it.listUpdate,
                 notifications = if (it.notifications is Notifications.Hidden) {
                     Notifications.Shown
                 } else {
@@ -760,8 +776,10 @@ class GameViewViewModel(
 
     // Opens the share overlay and fetches the phrase from the server (which re-mints if the
     // old one expired), so we never persist it locally. Only meaningful while a seat is open.
+    // Opened from the actions pane too (an invite we hold, see ActionOptions), which has to step
+    // aside: the notifications pane outranks the share one on screen.
     fun openShare() {
-        _state.update { it.copy(share = Share.Loading) }
+        _state.update { it.copy(share = Share.Loading, notifications = Notifications.Hidden) }
         viewModelScope.launch(Dispatchers.IO) {
             api.shareInvite(gameId).fold(
                 onSuccess = { response -> _state.update { it.copy(share = Share.Shown(response.phrase)) } },
@@ -814,8 +832,9 @@ class GameViewViewModel(
     }
 
     /**
-     * Takes the finished game out of this seat's lists for good, archived or not. Nothing is
-     * erased — the server keeps the game — and the opponent's lists don't change.
+     * Takes the finished game out of this seat's lists for good, archived or not, or withdraws an
+     * invite no one has joined (its code stops working). Nothing is erased — the server keeps the
+     * game — and an opponent's lists don't change.
      */
     fun confirmDelete() {
         val current = _state.value
@@ -1009,6 +1028,10 @@ private fun ColumnScope.GameContent(
                 LightTopBarCenter.TwoLineDetail(line1 = "Game", line2 = "Pick a piece to finish")
             state.drawOffer is DrawOffer.Incoming ->
                 LightTopBarCenter.TwoLineDetail(line1 = "Game", line2 = "Draw offered")
+            // Withdrawing an invite that failed — someone joined meanwhile, say. Outranks
+            // `waiting`, which would otherwise hide it; the ellipsis retires it.
+            state.listUpdate is GameViewViewModel.ListUpdate.Failed ->
+                LightTopBarCenter.TwoLineDetail(line1 = "Game", line2 = state.listUpdate.message)
             waiting ->
                 LightTopBarCenter.TwoLineDetail(line1 = "Game", line2 = "Waiting for opponent…")
             else -> LightTopBarCenter.Text("Game")
@@ -1018,20 +1041,23 @@ private fun ColumnScope.GameContent(
         // for exactly the same games); never the invite, since a game someone resigned out of can
         // still have an empty seat but no one worth inviting into it.
         // Otherwise the ellipsis and the invite are near enough mutually exclusive — a draw needs
-        // an opponent, and the invite exists precisely because there isn't one yet. The exception
-        // is worth spelling out: white can play, and promote, before anyone joins, and a pane you
-        // can't re-open is a dead end.
+        // an opponent, and the invite exists precisely because there isn't one yet. The exceptions
+        // are worth spelling out: white can play, and promote, before anyone joins, and a pane you
+        // can't re-open is a dead end; and an invite we hold can be deleted, which lives in the
+        // pane — so it gets the ellipsis, and the pane gets a Share invite row in the send
+        // button's place.
         rightButton = when {
             state.isLoading || (outcome != null && !state.canArchive) -> null
-            outcome != null || state.hasPendingNotification || !state.hasOpenSeat -> LightBarButton.LightIcon(
-                icon = LightIcons.ELLIPSES,
-                onClick = actions.onToggleNotifications,
-                contentDescription = if (state.promotion is GameViewViewModel.Promotion.Pending) {
-                    "Finish promotion"
-                } else {
-                    "Game actions"
-                },
-            )
+            outcome != null || state.hasPendingNotification || !state.hasOpenSeat || state.canDelete ->
+                LightBarButton.LightIcon(
+                    icon = LightIcons.ELLIPSES,
+                    onClick = actions.onToggleNotifications,
+                    contentDescription = if (state.promotion is GameViewViewModel.Promotion.Pending) {
+                        "Finish promotion"
+                    } else {
+                        "Game actions"
+                    },
+                )
             else -> LightBarButton.LightIcon(
                 icon = LightIcons.SEND,
                 onClick = actions.onOpenShare,
@@ -1162,8 +1188,9 @@ private fun ColumnScope.NotificationsPane(
 
         state.notifications is GameViewViewModel.Notifications.ConfirmingDelete -> {
             // Says which list the game is leaving, since Delete sits beside Unarchive in the
-            // archive and the two are easy to mistake for each other.
-            CenteredMessage(deleteConfirmation(state.isArchived))
+            // archive and the two are easy to mistake for each other — or, for an invite no one
+            // has joined, that its code stops working.
+            CenteredMessage(deleteConfirmation(isArchived = state.isArchived, isUnclaimed = state.isUnclaimed))
             LightBottomBar(
                 items = listOf(
                     LightBarButton.Text(text = "CANCEL", onClick = actions.onCancelDelete),
@@ -1213,6 +1240,11 @@ private fun ColumnScope.ActionOptions(
             .padding(horizontal = 1f.gridUnitsAsDp()),
         verticalArrangement = Arrangement.Center,
     ) {
+        // An invite we hold has the ellipsis instead of the send button (see GameContent), so
+        // sharing its code moves in here. Shown only while there's a seat to invite into.
+        if (state.isUnclaimed) {
+            ActionRow(label = "Share invite", enabled = true, onClick = actions.onOpenShare)
+        }
         ActionRow(label = "Offer draw", enabled = state.canOfferDraw, onClick = actions.onOfferDraw)
         ActionRow(label = "Resign", enabled = state.canResign, onClick = actions.onRequestResign)
         ActionRow(
@@ -1467,6 +1499,46 @@ private fun PreviewGameViewDeleteConfirmArchived(
             isArchived = true,
             notifications = GameViewViewModel.Notifications.ConfirmingDelete,
         ),
+        colors = colors,
+    )
+}
+
+// An invite we made that no one has joined: white has played e4 and waits. Its ellipsis opens a pane
+// with Share invite on top and Delete enabled below the greyed game actions.
+private fun unclaimedInviteState(): GameViewViewModel.State {
+    val board = Board()
+    val move = board.move(pieceAt = Square.e2, to = Square.e4)!!
+
+    return GameViewViewModel.State(
+        position = board.position,
+        localColor = Piece.Color.white,
+        isLoading = false,
+        playerId = "us",
+        whitePlayerId = "us",
+        blackPlayerId = null,
+        lastMove = move.start to move.end,
+    )
+}
+
+@Preview(widthDp = 1080 / 3, heightDp = 1240 / 3, showBackground = true)
+@Composable
+private fun PreviewGameViewUnclaimedInviteActions(
+    @PreviewParameter(LightColorsPreviewProvider::class) colors: LightColors,
+) {
+    GameScreen(
+        state = unclaimedInviteState().copy(notifications = GameViewViewModel.Notifications.Shown),
+        colors = colors,
+    )
+}
+
+// Deleting it: the invite stops working, rather than anything about the archive.
+@Preview(widthDp = 1080 / 3, heightDp = 1240 / 3, showBackground = true)
+@Composable
+private fun PreviewGameViewUnclaimedInviteDeleteConfirm(
+    @PreviewParameter(LightColorsPreviewProvider::class) colors: LightColors,
+) {
+    GameScreen(
+        state = unclaimedInviteState().copy(notifications = GameViewViewModel.Notifications.ConfirmingDelete),
         colors = colors,
     )
 }

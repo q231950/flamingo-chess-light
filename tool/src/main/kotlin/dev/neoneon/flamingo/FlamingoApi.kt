@@ -70,8 +70,10 @@ internal class FlamingoApi(private val keyStore: PlayerKeyStore = PlayerKeyStore
     /**
      * Takes a finished game out of [playerId]'s lists for good: the live list and the archive,
      * whichever it is in. Nothing is erased — the server keeps the game — and the opponent's lists
-     * don't change. The server refuses a game it doesn't hold as finished (409), as archiving does
-     * — see [GameOutcome.isRecordedByServer].
+     * don't change. Also withdraws an invite no one has joined, when [playerId] holds its only
+     * seat: the server marks it `withdrawn` and its code stops working (a join gets 410). The
+     * server refuses a game in play (409) — including an invite someone joined meanwhile, and the
+     * draws only chesskit sees, which it holds as `active` (see [GameOutcome.isRecordedByServer]).
      *
      * Signed, unlike archiving: the opponent holds this player's id, and there is no undo. The
      * request has no body, so the signature covers zero bytes; nothing is passed to `setBody`, so
@@ -409,7 +411,8 @@ private fun deleteErrorMessage(status: Int): String = when (status) {
     401 -> "Couldn't verify this device"
     403 -> "Not your game"
     404 -> "Game not found"
-    409 -> "Game isn't over yet"
+    // The game is in play: never finished, or an invite someone joined before it was withdrawn.
+    409 -> "Game is in play"
     else -> "Couldn't delete ($status)"
 }
 
@@ -417,7 +420,9 @@ private fun joinErrorMessage(status: Int): String = when (status) {
     400 -> "Enter a valid 5-letter code"
     404 -> "No game for that code"
     409 -> "Already joined"
-    410 -> "Invite expired"
+    // Expired, or withdrawn by the player who made it — the server says which, but either way
+    // this code won't work again.
+    410 -> "Invite no longer valid"
     else -> "Join failed ($status)"
 }
 

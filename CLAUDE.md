@@ -192,17 +192,30 @@ games first, then local ones.
   `Game.isArchivedBy`, which compares with `samePlayer`.
 - **Archive** / **Unarchive** sits in the game's actions pane, behind the ellipsis at the top right
   (`GameView`; the ellipsis replaced the alarm-clock icon), with **Delete** below it. Both are
-  greyed while the game is on, and a finished game keeps the ellipsis only while it can be
-  archived. On success the screen goes back to the list it came from, which reloads on show.
-  `GameViewViewModel.ListUpdate` tracks either request, so one blocks the other.
+  greyed while the game is on (Delete is the exception for an unclaimed invite, below), and a
+  finished game keeps the ellipsis only while it can be archived. On success the screen goes back
+  to the list it came from, which reloads on show. `GameViewViewModel.ListUpdate` tracks either
+  request, so one blocks the other. A failed one is told on the nav bar's second line until the
+  player steps through the game or opens the ellipsis again.
 - **Deleting is per seat, signed, and hides rather than erases.** `DELETE /flamingo/games/:id`
   (`FlamingoApi.deleteGame`) takes a finished game out of this seat's lists for good — the live
   one and the archive — while the server keeps it and the opponent's lists don't change. Any game
-  that can be archived can be deleted, archived or not (`canDelete == canArchive`), so it works
-  from the archive too, and there is no undo. It asks first (`Notifications.ConfirmingDelete`),
-  and `deleteConfirmation(isArchived)` says which list the game leaves — from the archive, first
-  of all that deleting isn't unarchiving. After a delete the server refuses archive and unarchive
-  for this seat (409). Specified in `neoneon/docs/adr/ADR-004-per-seat-game-deletion.md`.
+  that can be archived can be deleted, archived or not, so it works from the archive too, and
+  there is no undo. It asks first (`Notifications.ConfirmingDelete`), and
+  `deleteConfirmation(isArchived, isUnclaimed)` says which list the game leaves — from the archive,
+  first of all that deleting isn't unarchiving. After a delete the server refuses archive and
+  unarchive for this seat (409). Specified in `neoneon/docs/adr/ADR-004-per-seat-game-deletion.md`.
+- **An invite no one has joined can be deleted too — that withdraws it.**
+  `canDelete == canArchive || isUnclaimed`, where `isUnclaimed` is: loaded, no outcome, a seat
+  still open, and this device's player in the other one (`colorOfPlayer`, so a record that failed
+  to load — both seats null — never counts). The same signed `DELETE`; the server marks the game
+  `withdrawn`, its code stops working (joining answers 410, shown as "Invite no longer valid"),
+  and it leaves the creator's lists. A game in play is still refused (409, "Game is in play"),
+  which is what an invite someone joined meanwhile gets. Such a game can't be archived. So that
+  Delete is reachable, an unclaimed invite has the ellipsis where it used to have the send
+  button, and its pane gets a **Share invite** row on top in that button's place. Its
+  confirmation is iOS's wording: "Your invite will stop working and the game leaves your games.
+  You can't bring it back." `GameStatus.Withdrawn` is not completed.
 - Offered only for endings the server holds as finished (`GameOutcome.isRecordedByServer`): mate,
   stalemate, resignation, agreed draw. Repetition, fifty-move and too-few-pieces draws are found by
   chesskit alone and stay `active` on the server, which refuses to archive them (409).

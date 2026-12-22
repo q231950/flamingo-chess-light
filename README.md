@@ -53,6 +53,9 @@ move, with **PREV** and **NEXT**.
 Done with a remote game for good? **Delete** it from its game actions, from your games or from
 the archive. It leaves your lists, and only yours: your opponent still has it.
 
+Invited someone who never came? Until they join, **Delete** is in that game's actions too (where
+you'll also find **Share invite**): the code stops working and the game leaves your games.
+
 <p>
   <img src="docs/screenshots/archive.png" width="260" alt="The archive: remote games first, then local games">
   <img src="docs/screenshots/local-replay.png" width="260" alt="A saved local game replayed from the archive: white won">

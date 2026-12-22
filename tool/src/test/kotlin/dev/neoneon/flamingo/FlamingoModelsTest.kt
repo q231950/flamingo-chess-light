@@ -190,6 +190,12 @@ class FlamingoModelsTest {
         assertEquals("waiting for opponent", game("waitingForOpponent").statusLabel("W"))
     }
 
+    /** An invite its creator deleted before anyone joined; it leaves their lists, but has a word. */
+    @Test
+    fun labelsWithdrawnInvite() {
+        assertEquals("withdrawn", game("withdrawn").statusLabel("W"))
+    }
+
     @Test
     fun labelsActiveGameByWhoseTurnItIs() {
         // Game.fen is the position the last move was played *from*, so its side-to-move
@@ -246,6 +252,12 @@ class FlamingoModelsTest {
     fun waitingAndActiveGamesAreNotCompleted() {
         assertFalse(game("waitingForOpponent").isCompleted)
         assertFalse(game("active").isCompleted)
+    }
+
+    /** Withdrawn isn't an ending: there was never a game to archive. */
+    @Test
+    fun aWithdrawnInviteIsNotCompleted() {
+        assertFalse(game("withdrawn").isCompleted)
     }
 
     @Test
