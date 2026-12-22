@@ -4,22 +4,34 @@ The owner's request: *"a chess clock feature for both light phone and iOS. The c
 sound when tapping and on iOS there should be haptic feedback."*
 
 This is a plan only. Nothing here is implemented yet. It covers the Light Phone tool (this repo,
-`:tool`), the iOS companion app (`q231950/flamingo`), and the server (`q231950/neoneon`), which, under
-the recommendation below, does not change.
+`:tool`) and the iOS companion app (`q231950/flamingo`). The server (`q231950/neoneon`) does not
+change at all.
+
+## Scope
+
+**The clock is a standalone feature for two people playing on a real, physical board.** It is never
+combined with the digital board:
+
+- no clock in Local / Hot Seat games,
+- no clock in online (remote) games,
+- no clock in the iMessage extension,
+
+not in this plan and not as a later phase. The clock doesn't know the position or the moves. It
+keeps two times, switches them when tapped, and shows who ran out of time. The players decide the
+result.
 
 ## 0. Summary of decisions
 
-| # | Decision | Recommendation |
-|---|----------|----------------|
-| 1 | What the clock is | A two-sided **over-the-board chess clock**: each player has a half of the screen and taps it to end their turn, as with a physical clock. Usable on its own, next to a real board (phase 1). |
-| 2 | Local "Local"/"Hot Seat" games | The same clock can be attached to a local game later; completing a move counts as the tap (phase 3). |
-| 3 | Online (remote) games | **No clock in v1.** Remote games are correspondence-style (push notifications, games that last days, a backend-free iMessage extension). A clock there would be a separate project that needs server-side time; it's sketched in section 6 for a later decision. |
-| 4 | Server | **No neoneon change** for phases 1 to 3. |
-| 5 | Sound | A short click on **every accepted tap**, on both platforms, and a separate sound when a flag falls. |
-| 6 | Haptics | **iOS:** impact feedback on every tap (`.sensoryFeedback`), a stronger pattern on flag fall. **Light:** optional `vibrator.click()` only if the user's LightOS haptics setting is on; sound is the main feedback there. |
-| 7 | Timing | A pure model on a **monotonic clock**, with time injected in tests. It keeps running across screen-off and backgrounding. It is persisted on every tap, and a cold relaunch restores it **paused**. |
-| 8 | Time controls | Presets (base + Fischer increment); the last one used is remembered. Custom times and delay modes are out of v1. |
-| 9 | Shared rules | One rule set, mirrored in Kotlin and Swift with **the same test fixtures** in both suites, the way `HotSeatGameModelTest` mirrors iOS's `HotSeatGameModelTests`. |
+| # | Decision | Choice |
+|---|----------|--------|
+| 1 | What the clock is | A two-sided **over-the-board chess clock**: each player has a half of the screen and taps it to end their turn, as with a physical clock. Standalone only (see Scope). |
+| 2 | Server | **No neoneon change.** The clock never leaves the phone. |
+| 3 | Sound | A short click on **every accepted tap**, a distinct beep at 10 s left, and a flag sound, on both platforms. A **"Clock sound"** setting (default on) turns all of them off. |
+| 4 | Haptics | **iOS:** impact on every tap, a stronger pattern on flag fall, independent of the sound setting. **Light:** a separate **"Clock vibration"** setting, default **off**; when on, a vibration on every tap, still subject to the LightOS haptics setting. |
+| 5 | Timing | A pure model on a **monotonic clock**, with time injected in tests. The clock **stops as soon as the phone sleeps or the app/tool leaves the foreground**, so time never runs out in the background. |
+| 6 | Resume | Coming back (including after a kill and relaunch) shows a **resume screen**: both remaining times, whose turn it is, a prominent **Continue** and a smaller **Reset**. |
+| 7 | Time controls | Presets (base + Fischer increment); the last one used is remembered. No custom times or delay modes in v1. |
+| 8 | Shared rules | One rule set, mirrored in Kotlin and Swift with **the same test fixtures** in both suites, the way `HotSeatGameModelTest` mirrors iOS's `HotSeatGameModelTests`. |
 
 ## 1. Grounding: what exists today
 
@@ -31,15 +43,10 @@ the recommendation below, does not change.
 - The home screen is `GamesListScreen`. Its bottom bar has **LOCAL** (`HotSeatScreen`) and **REMOTE**
   (`RemoteGameScreen`). The ellipsis opens `InfoScreen` ("Flamingo Chess": Archive, Settings,
   Feedback, legal), and `SettingsScreen` has Account, Board and Notifications.
-- Local play is `HotSeatScreen` + `HotSeatViewModel`, with the rules in plain-Kotlin
-  `HotSeatGameModel`. The game is stored as `HotSeatGame` (JSON, LAN move list) under
-  `FLAMINGO_HOT_SEAT_GAME` in the tool's DataStore (`DataStoreHotSeatGameStore`). Writes go through one
-  unbounded channel. Finished games move to `FLAMINGO_HOT_SEAT_ARCHIVE` (`ArchivedHotSeatGame`,
-  `ArchivedOutcome` = `whiteWins | blackWins | draw`).
-- Endings are `GameOutcome` (`Checkmate`, `Stalemate`, `Resigned`, `Drawn`) with `.label` for the
-  top bar's second line, and `GameOutcome.archived()`.
-- Remote play is `GameView` / `GameViewViewModel` over `FlamingoApi` (HTTP) and `LiveTransport` /
-  `KtorLiveTransport` (WebSocket frames `{intent, player, lan, fen, n}`).
+- Patterns the clock reuses (it doesn't touch these features): `DataStoreHotSeatGameStore` (JSON in
+  the tool's DataStore, unreadable data cleared, writes through one channel in the ViewModel),
+  `HotSeatScreen`'s "Reset board?" confirmation, `BoardSettingsScreen` as a settings sub-screen,
+  `LastMoveVisibilityStore` / `DataStoreNotificationsSettingStore` for stored settings.
 - **Name clash:** `dev.neoneon.chesskit.Clock` already exists. It holds the half-move and full-move
   counters for the fifty-move rule. The new type must not be called `Clock` (see "Naming" below).
 - **No sound or haptics** in the tool today.
@@ -58,43 +65,32 @@ the recommendation below, does not change.
   - `play()` **reports nothing**. If focus is denied or the `AudioTrack` fails, it only logs. The tool
     can't tell whether the click was heard.
   - `LightAudioUsage.Music` follows **media volume**: with media volume at 0 the click is silent.
-    `Alarm` follows alarm volume and is louder and more intrusive.
+    That's the chosen behaviour (decision 2).
   - Assets: Light's builder copies `tool/src/main/assets/**`, so a bundled WAV would work too. A
     synthesized click needs no asset and no decoder, so it's preferred.
 - **Haptics:** `sealedActivity.vibrator: LightVibrator` (`sdk/ui/.../LightVibrator.kt`) with
   `click()` (45 ms), `vibrate(...)` and waveforms. The user's global LightOS haptics preference is
   exposed as `LocalHapticsEnabled` (what `LightClickable` honours). The `VIBRATE` permission is merged
   from the SDK.
-- **Input:** a touchscreen. `LightKeyHandler` exists for hardware keys, but which keys an LPIII sends
-  to a tool is unverified (open question Q7).
+- **Input:** on-screen taps only. Hardware keys are not used (decision 7).
 - **Lifecycle:** `willShow`, `willHide`, `onAppPause`, `onScreenDestroy` on `SimpleLightScreen`.
 
 ### iOS (`q231950/flamingo`)
 
 - `FlamingoChessCore` (Swift package, iOS 26 / macOS 26, Swift Testing + `swift-snapshot-testing`)
-  holds all UI and logic. The companion app is in `Checkmate/FlamingoChess/`, and the iMessage
-  extension in `Checkmate/FlamingoChessMessagesExtension/` is **backend-free**.
-- Hot seat: `HotSeat/HotSeatGame.swift`, `HotSeatGameModel.swift` (`@Observable`),
-  `HotSeatGameStore.swift` (`UserDefaultsHotSeatGameStore`, key `hot-seat-game` in the App Group
-  suite, which must stay off the `game.` prefix and out of `gameIndex`), `HotSeatGameView.swift`. It's
-  opened from `ContentView`'s toolbar (`person.2.fill`, `hotSeatButton`).
-  `docs/product/features/00008-hot-seat.md` lists **"Clocks"** as explicitly out of scope for v1.
-  This plan picks that up.
+  holds all UI and logic. The companion app is in `Checkmate/FlamingoChess/`. The iMessage extension
+  in `Checkmate/FlamingoChessMessagesExtension/` gets nothing from this plan.
+- Patterns the clock reuses: `HotSeat/HotSeatGameStore.swift` (`UserDefaultsHotSeatGameStore`, key
+  `hot-seat-game` in the App Group suite, off the `game.` prefix and out of `gameIndex`), and
+  `ContentView`'s toolbar `hotSeatButton` (`person.2.fill`).
+  `docs/product/features/00008-hot-seat.md` lists **"Clocks"** as out of scope for hot seat. That
+  stays true: the clock is its own feature, not part of hot seat.
 - `CLAUDE.md` requires **Ports and Adapters**: anything that touches a framework (audio) sits behind
   a protocol in the core and is injected at the composition root.
 - **No haptics or UI sounds** in the app today. `AVAudioSession` is used only by
   `SpeechRecognitionManager`, which serializes AVAudio calls on its own queue.
 - Feature specs live in `docs/product/features/NNNNN-*.md`. 00014 and 00015 are taken on open
   branches, so this would be **`00016-chess-clock.md`**.
-
-### neoneon
-
-- `FlamingoGame` (`Sources/App/Models/FlamingoGame.swift`): `fen`, `status`
-  (`waitingForOpponent | active | checkmate | stalemate | draw | resigned`), seats, archive/delete
-  flags, `createdAt`/`updatedAt`. `FlamingoMove` has `timestamp` but no clock data.
-  `GameSocketController` relays `SocketAction` intents. `FlamingoMoveRecorder` sets the terminal
-  statuses. Contract: `docs/flamingo-api.md`.
-- Nothing about time controls exists. None of this changes under the recommendation.
 
 ## 2. Scope and UX
 
@@ -103,10 +99,10 @@ the recommendation below, does not change.
 - Presets as `base + increment` (Fischer). The increment is added to the mover's time when they tap:
   **1+0, 3+0, 3+2, 5+0, 5+3, 10+0, 10+5, 15+10, 30+0**. The default is 10+0, and the last preset used
   is remembered.
-- Both sides get the same time. Out of v1: custom times, time odds, Bronstein/US delay, multi-stage
-  controls (Q4).
+- Both sides get the same time. Not in v1 (maybe later): custom times, time odds, Bronstein/US delay,
+  multi-stage controls.
 
-### 2.2 Tapping (standalone clock, phases 1 and 2)
+### 2.2 Tapping
 
 - The screen is split into two halves, one per player. The **top half is drawn rotated 180°** so the
   player across the table reads it upright. White is at the bottom by default, with a swap control
@@ -114,19 +110,24 @@ the recommendation below, does not change.
 - **Starting:** as on a physical clock, Black starts White's clock. Before the clock has started,
   tapping either half starts the *other* side's time. The first tap plays the tap sound.
 - **During play:** only the side whose time is running can tap. A tap stops their time, adds the
-  increment, and starts the opponent's. **Every accepted tap plays the tap sound (and on iOS a haptic
-  impact).** Taps on the idle half are ignored silently, because a sound on an ignored tap would sound
-  like a successful one.
+  increment, and starts the opponent's. **Every accepted tap plays the tap sound** (subject to the
+  Clock sound setting), on iOS a haptic impact, and on Light a vibration if Clock vibration is on.
+  Taps on the idle half are ignored silently, because a sound on an ignored tap would sound like a
+  successful one.
 - **Pause:** a pause button on the middle strip (Light: centered text button; iOS: SF Symbol
-  `pause.fill`) freezes both clocks. Resuming continues the side that was running. Pausing and
-  resuming have no tap sound.
+  `pause.fill`) stops the clock and shows the resume screen (2.5), the same one shown after the
+  phone sleeps or the app leaves the foreground. Pausing and continuing have no tap sound.
 - **Reset:** asks first, as `HotSeatScreen` does with "Reset board?", then returns both sides to the
-  preset.
-- **Flag fall:** when a side reaches 0 the clock stops, that half shows "FLAG" / "Time" and the
-  other half the winner. A distinct **flag sound** plays (and on iOS `.sensoryFeedback(.error)`).
-  Taps are ignored until reset.
-- **Low time:** under 10 s, display tenths (`0:09.4`). Optional low-time warning sound: open question
-  Q5. Default off.
+  preset and back to the setup pane.
+- **Low-time warning:** when a side's remaining time first drops to **10 s**, one short beep plays,
+  distinct from the tap click. **Once per player per game**: an increment that lifts the side back
+  above 10 s doesn't re-arm it. It's governed by a **"Low-time warning"** setting (default on), and
+  also by the Clock sound setting and, on iOS, the Silent switch. Under 10 s the display shows tenths
+  (`0:09.4`).
+- **Flag fall:** when a side reaches 0 the clock stops, and that half shows "Time" (the side that
+  ran out). Nothing more: the clock doesn't know the board, so it declares no winner or draw; the
+  players decide. A distinct **flag sound** plays (subject to Clock sound), and on iOS
+  `.sensoryFeedback(.error)`. Taps are ignored until reset.
 - **Move counter:** each half shows how many times that side has tapped. It's useful over the board
   and costs nothing.
 
@@ -140,30 +141,37 @@ the recommendation below, does not change.
   tint (`Theme.appTint`) and the idle one is muted. The display updates through
   `TimelineView(.periodic(from:by:))`: 0.1 s under 10 s, otherwise 0.25 s. Accessibility: each half is
   one button labelled with the side and remaining time ("White, 4 minutes 32 seconds, running").
-  Flag fall is announced. Dynamic Type caps the digits to fit. Strings go into the package's
-  `Localizable.xcstrings`.
+  The low-time warning and flag fall are announced. Dynamic Type caps the digits to fit. Strings go
+  into the package's `Localizable.xcstrings`.
+- **Screen awake:** while the clock is running the screen stays on, on both platforms. Paused,
+  stopped or flagged, the phone sleeps normally.
 
 ### 2.4 Entry points
 
-- **Light:** a third item **CLOCK** in the games list bottom bar (`GamesListScreen`, next to LOCAL
-  and REMOTE). Like LOCAL, it shows whatever the service status says, because the clock never talks to
-  the server. If three items don't fit on the bar, the fallback is a "Clock" row in `InfoScreen` (Q6).
+- **Light:** a **"Clock"** row in the Flamingo Chess ellipsis menu (`InfoScreen`, alongside Archive,
+  Settings and Feedback). Not in the games list bottom bar. Like LOCAL, it's shown whatever the
+  service status says, because the clock never talks to the server.
 - **iOS:** a toolbar button in `ContentView` next to `hotSeatButton` (SF Symbol `timer`,
-  accessibility label "Chess Clock"). It's always shown, like the hot seat button. It's companion app
-  only, not in the iMessage extension.
+  accessibility label "Chess Clock"). It's always shown, like the hot seat button. Companion app
+  only.
 - **Preset picker:** a setup pane before the first tap. Light: a list of preset rows like
   `SettingsScreen`'s `SettingsRow`. iOS: a `Picker` in a sheet. It's reachable again only after reset.
 
-### 2.5 Clock in local games (phase 3)
+### 2.5 Stopping and the resume screen
 
-- When starting a Local / Hot Seat game the players may pick "No clock" (default) or a preset.
-- **The move is the tap:** completing a move switches the clock. That's `HotSeatGameModel.play` or
-  `completePromotion` returning `true` on Light, and `ChessBoardModel.onMoveCompleted` on iOS. The tap
-  sound and haptic play then. The board's 0.8 s + 1 s turn animation runs on the *next* player's time,
-  as a physical clock would (Q8).
-- Flag fall ends the game with a new outcome (section 4.3). Take back restores the clock to the
-  snapshot from before the undone move. Reset returns it to the preset. Pause sits in the Game actions
-  pane (Light) and the More menu (iOS).
+- **The clock stops as soon as** the phone goes to sleep, or the app/tool leaves the foreground
+  (switching to another app or tool counts), or the clock screen itself is left (back button). The
+  running side's time is charged up to that moment, then the clock is paused and persisted. Time can
+  therefore never run out in the background, and **no notifications are needed**.
+- **When the clock comes back** (foreground again, returning to the clock screen, or a relaunch after
+  the app or tool was killed) and a game was in progress, it shows the **resume screen**:
+  - each player's current remaining time,
+  - whose turn it is right now (the side whose time runs on Continue),
+  - a prominent **Continue** button, which starts that side's time again,
+  - a smaller **Reset** button (asks first, as in 2.2).
+- The resume screen is the same one the Pause button leads to.
+- A clock that was never started opens on the setup pane; a flagged clock opens on its flagged
+  display (only Reset works there).
 
 ## 3. Sound and haptics
 
@@ -172,53 +180,57 @@ the recommendation below, does not change.
 - **Tap sound:** a synthesized click of about 35 ms at about 1.6 kHz with a 3 ms attack and an
   exponential decay. It's generated **once** at `audio.capabilities.sampleRate` (fallback 48000) when
   the ViewModel is created, so a tap costs one `play()`, not a synthesis.
+- **Low-time beep:** one tone of about 200 ms at about 1 kHz, clearly different from the click,
+  also pre-generated.
 - **Flag sound:** three 150 ms beeps at about 880 Hz with 100 ms gaps, also pre-generated.
-- **Playback:** a pool of **2 `LightAudioVoice`s** (`LightAudioUsage.Music`), rotated, so a fast
-  second tap doesn't cut the first one short. The pool is created in the ViewModel from
-  `DefaultLightAudio(sealedActivity)` and released in `onCleared()`, as the SDK README prescribes.
-- **Limits and fallback:**
+- **Playback:** a pool of **2 `LightAudioVoice`s** (`LightAudioUsage.Music`, so **media volume**
+  governs every clock sound), rotated, so a fast second tap doesn't cut the first one short. The pool
+  is created in the ViewModel from `DefaultLightAudio(sealedActivity)` and released in
+  `onCleared()`, as the SDK README prescribes.
+- **Vibration:** a **"Clock vibration"** setting, default **off**. When on, every accepted tap calls
+  `sealedActivity.vibrator.click()`, but only while the user's LightOS haptics preference
+  (`LocalHapticsEnabled`) is on. Off by default because sound is the main feedback on Light.
+- **Limits:**
   1. Media volume 0, or focus denied (e.g. during a call): the click is silent and the tool can't
-     tell. **Fallback: `sealedActivity.vibrator.click()` on every tap when the user's LightOS haptics
-     preference (`LocalHapticsEnabled`) is on**, so a tap is felt even when it isn't heard. That makes
-     haptics opportunistic on Light, not required (Q3).
+     tell. With Clock vibration on (and LightOS haptics on), the tap is still felt.
   2. Every click briefly takes **transient audio focus**, so background music ducks or pauses per
      tap. That's an upstream SDK behaviour. Mention it in the README; don't work around it.
-  3. Using `Alarm` usage instead of `Music` would make the click audible with media muted, but loud
-     and governed by the alarm volume. Not recommended for taps (Q2).
-- **A "Clock sound" toggle** in Settings (default on), so a quiet room can turn it off. It's stored
-  like `LastMoveVisibilityStore` (Q1: whether the owner wants this toggle at all).
+- **Settings:** a **"Clock"** row in `SettingsScreen` leading to a `ClockSettingsScreen` (like
+  `BoardSettingsScreen`) with three toggles: **Clock sound** (default on), **Low-time warning**
+  (default on), **Clock vibration** (default off). Stored like `DataStoreNotificationsSettingStore`,
+  with absent keys reading as the defaults.
 
 ### 3.2 iOS
 
-- **Haptics (required):** SwiftUI `.sensoryFeedback(.impact(weight: .medium), trigger: clock.tapCount)`
+- **Haptics (always on):** SwiftUI `.sensoryFeedback(.impact(weight: .medium), trigger: clock.tapCount)`
   on the clock view, and `.sensoryFeedback(.error, trigger: clock.flagCount)` on flag fall. It's
-  view-level, needs no framework import in the domain, and does nothing on devices without a Taptic
-  Engine. (The UIKit equivalent, `UIImpactFeedbackGenerator` with `prepare()`, is only needed if the
-  trigger has to fire from outside SwiftUI. It isn't here.)
-- **Tap sound (required):** a short bundled `clock-tap.caf` and `clock-flag.caf` in
+  view-level, needs no framework import in the domain, does nothing on devices without a Taptic
+  Engine, and follows the system's own haptics setting, so there's no toggle of ours. Haptics play
+  whatever the Clock sound setting or the Silent switch say.
+- **Sounds:** bundled `clock-tap.caf`, `clock-warning.caf` and `clock-flag.caf` in
   `FlamingoChessCore/Sources/FlamingoChessCore/Resources/` (the package already processes
   `Resources`). They play through a new port:
 
   ```swift
-  public protocol ClockSoundPlayer { func playTap(); func playFlag() }
+  public protocol ClockSoundPlayer { func playTap(); func playLowTime(); func playFlag() }
   ```
 
   with adapter `SystemSoundClockSoundPlayer` (`AudioServicesCreateSystemSoundID` +
   `AudioServicesPlaySystemSound`). It has low latency, needs no `AVAudioSession` management (so it
-  can't conflict with `SpeechRecognitionManager`'s session), and **respects the Silent switch**. On
-  silent, only the haptic is felt (Q2). If the owner wants the sound even on silent, the adapter
-  switches to `AVAudioPlayer` under an `.playback` + `.mixWithOthers` session. That's a change to the
-  adapter, not to the domain.
+  can't conflict with `SpeechRecognitionManager`'s session), and **respects the Silent switch**:
+  on silent, only the haptic is felt (decision 2).
+- The Clock sound and Low-time warning settings are applied in the domain (the model or the view's
+  controller decides whether to call the port), so the adapter stays dumb and the rules are tested.
 - Injected into the clock view from `ContentView` (composition root). Tests use a recording fake.
-- A Settings toggle "Clock sound" in `SettingsView`, mirroring Light (Q1). Haptics follow the
-  system's own haptics setting, so there's no toggle of ours.
+- **Settings:** a "Clock" section in `SettingsView` with **Clock sound** (default on) and
+  **Low-time warning** (default on). No vibration toggle on iOS.
 
 ## 4. Data model and timing
 
 ### 4.1 Naming
 
-- Kotlin: `GameClock` (rules), `TimeControl`, `ClockState`, all in `dev.neoneon.flamingo`, **not**
-  in `dev.neoneon.chesskit`. chesskit is a port of the chess engine, and its `Clock` is the
+- Kotlin: `GameClock` (rules), `TimeControl`, `ClockSnapshot`, all in `dev.neoneon.flamingo`,
+  **not** in `dev.neoneon.chesskit`. chesskit is a port of the chess engine, and its `Clock` is the
   fifty-move counter.
 - Swift: `GameClock`, `TimeControl`. Never `Clock`, which would shadow Swift's standard `Clock`
   protocol and ChessKit's position clock.
@@ -230,69 +242,64 @@ TimeControl(baseMillis: Long, incrementMillis: Long)       // presets as constan
 
 GameClock(control, timeSource: () -> Long /* monotonic ms */)
   remaining(side): Long                // computed: stored remaining minus elapsed if running
-  running: Side?                       // null = not started / paused / flagged
-  phase: NotStarted | Running | Paused | Flagged(side)
+  phase: NotStarted | Running(side) | Paused(toMove: side) | Flagged(side)
   taps(side): Int
-  tap(side): TapResult                 // Accepted | Ignored | Flagged — drives sound/haptics
-  pause(); resume(); reset()
-  checkFlag(): Side?                   // called by the UI tick; flag is also checked inside tap()
+  tap(side): TapResult                 // Accepted | Ignored | Flagged — drives tap sound/haptics
+  pause()                              // charges the running side up to now, then Paused(toMove)
+  resume()                             // Continue: Paused(toMove) -> Running(toMove)
+  reset()
+  tick(): List<ClockEvent>             // called by the UI tick: LowTime(side) once per side, Flag(side)
   snapshot(): ClockSnapshot            // persistable, monotonic-free
+  GameClock.restore(snapshot, ...)     // always comes back Paused (or NotStarted / Flagged)
 ```
 
 - Plain Kotlin / plain Swift: no Android, no SwiftUI, no timers. **Time is injected**, so every rule
   is a JVM / `swift test` unit test, as `HotSeatGameModel` is today.
-- The model never ticks by itself. Remaining time is computed as
-  `remainingAtLastSwitch - (now - switchedAt)`, so no time is lost or gained between display ticks,
-  and display jank can't drift the clock.
-- The `tap()` return value is the only thing that triggers sound or haptics, so "a sound on every
-  accepted tap, none on ignored ones" is testable in the model and the ViewModel.
+- The model never ticks by itself. While running, remaining time is computed as
+  `remainingAtLastSwitch - (now - switchedAt)` on the monotonic source, so no time is lost or gained
+  between display ticks, and display jank can't drift the clock.
+- `tap()` and `tick()` return values are the only things that trigger sound or haptics, so "a sound
+  on every accepted tap, none on ignored ones, one warning per side" is testable in the model and
+  the ViewModel.
+- The low-time warning is a per-side flag (`lowTimeWarned`) set the first time `remaining(side)`
+  is at or below 10 s while that side runs. It's part of the snapshot, so a resume doesn't re-warn.
 - A tap that arrives after the flag has (unseen) fallen returns `Flagged`, not `Accepted`. Time ran
   out before the tap.
 
-### 4.3 Outcome of a flag
+### 4.3 Monotonic time, stopping and screen-on
 
-- **Standalone clock:** a winner by time is shown. Nothing is recorded or archived.
-- **Local game (phase 3):** new `GameOutcome.TimeOut(loser: Piece.Color)` on Light ("White out of
-  time"). It maps to `ArchivedOutcome.BlackWins`/`WhiteWins`, so the archive shape doesn't change. The
-  iOS `HotSeatGameModel.Outcome` gets the same case.
-  FIDE 6.9: if the side with time left **cannot possibly mate**, flag fall is a draw. v1 approximation:
-  the opponent of the flagged side has a bare king, K+B or K+N → `Drawn`. That's a new
-  `DrawReason`-like case, or a `TimeOut` with `drawn = true` (Q9).
-
-### 4.4 Monotonic time, backgrounding and the lock screen
-
-- **Light:** `SystemClock.elapsedRealtime()`. It's monotonic and **includes deep sleep**, so a clock
-  left running while the screen is off is still correct when it comes back. While a side is running,
+- **Light:** `SystemClock.elapsedRealtime()` as the time source while running. While a side runs,
   the screen asks to stay on (`LocalView.current.keepScreenOn = true` from the clock composable;
-  verify LightOS honours it, Q10). If the screen goes off anyway, the clock keeps running, as a real
-  clock does.
-- **iOS:** `ContinuousClock` (counts through sleep) in the adapter that feeds `timeSource`.
-  `UIApplication.shared.isIdleTimerDisabled = true` while running (reset on pause, flag, disappear).
-  A backgrounded app keeps the model's `switchedAt` and catches up on return. No background execution
-  is needed.
-- **Neither platform keeps a timer alive in the background.** A flag that falls while the app is in
-  the background is detected on return (`checkFlag()`), and the flag sound plays then. Scheduling a
-  local notification or LightOS alert for flag fall is out of scope (Q11).
+  verify LightOS honours it). **`onAppPause` and `willHide` call `pause()`** and persist; that covers
+  sleep (power button), leaving the tool, and navigating back. Verify on device that `onAppPause`
+  fires on screen-off.
+- **iOS:** `ContinuousClock` in the adapter that feeds `timeSource`.
+  `UIApplication.shared.isIdleTimerDisabled = true` while running, false on pause, flag and
+  disappear. On **`scenePhase == .background`** (which both locking the phone and switching apps
+  reach) and on `onDisappear`, the view calls `pause()` and persists. No background execution, no
+  notifications.
+- Because the clock is paused before the app goes away, nothing has to be credited or caught up on
+  return; the resume screen just shows the paused times.
 
-### 4.5 Persistence
+### 4.4 Persistence
 
-- Persisted on every accepted tap, on pause, and on `onAppPause` / `scenePhase == .background`, as a
-  **`ClockSnapshot`**: `{control, whiteRemainingMillis, blackRemainingMillis, running, taps, flagged,
-  bottomSide}`. Monotonic readings are **not** persisted, because `elapsedRealtime` restarts at boot.
-- **Cold relaunch restores the clock paused**, with the remaining times as of the last snapshot (at
-  worst the in-flight move's time is credited back to its player). Never silently charging a player for
-  time the app wasn't running is the conservative choice (Q12).
+- Persisted on every accepted tap, on pause/stop, on flag and on reset, as a **`ClockSnapshot`**:
+  `{control, whiteRemainingMillis, blackRemainingMillis, phase, toMove, taps, lowTimeWarned,
+  flagged, bottomSide}`. Monotonic readings are **not** persisted, because `elapsedRealtime` restarts
+  at boot.
+- **A relaunch restores to the resume screen**, with the times as they were when the clock stopped.
+  If the process died without a stop callback (crash, force-kill while running), the last snapshot
+  is the last tap's, so the in-flight turn's time is credited back to its player; that's the only
+  case where time is lost, and it favours the player.
 - Light: JSON under **`FLAMINGO_CHESS_CLOCK`** in the tool's DataStore, through a port
   `ChessClockStore` + adapter `DataStoreChessClockStore`, written through one channel like
   `HotSeatViewModel.writes`. Unreadable data is cleared, like `DataStoreHotSeatGameStore`. The last
-  preset goes under **`FLAMINGO_CLOCK_PRESET`**.
+  preset goes under **`FLAMINGO_CLOCK_PRESET`**; settings under `FLAMINGO_CLOCK_SOUND`,
+  `FLAMINGO_CLOCK_LOW_TIME_WARNING`, `FLAMINGO_CLOCK_VIBRATION` (absent = default).
 - iOS: `ChessClockStore` protocol + `UserDefaultsChessClockStore`, key **`chess-clock`** in the App
   Group suite. It **must not** use the `game.` prefix (`clearGamesIfMigrationNeeded` would delete it)
-  or join `gameIndex`, for the same reasons `hot-seat-game` doesn't.
-- Phase 3, local game: optional fields on `HotSeatGame`: `timeControl: TimeControl? = null` and
-  `clockAfterMove: List<ClockSnapshot>? = null` (one per recorded move, for take-back). Optional, so
-  old stored games and archives still decode: Kotlin already uses `ignoreUnknownKeys` and defaults;
-  Swift needs `decodeIfPresent`.
+  or join `gameIndex`, for the same reasons `hot-seat-game` doesn't. Settings via `@AppStorage` keys
+  `clock-sound` and `clock-low-time-warning`, both defaulting to true.
 
 ## 5. Per-repo changes
 
@@ -302,23 +309,23 @@ New, in `tool/src/main/kotlin/dev/neoneon/flamingo/`:
 
 | File | Contents |
 |------|----------|
-| `GameClock.kt` | `TimeControl`, presets, `GameClock`, `ClockSnapshot`, `TapResult`, formatting (`formatClock(ms)` → `"4:32"`, `"0:09.4"`, `"1:00:00"`) |
+| `GameClock.kt` | `TimeControl`, presets, `GameClock`, `ClockSnapshot`, `TapResult`, `ClockEvent`, formatting (`formatClock(ms)` → `"4:32"`, `"0:09.4"`, `"1:00:00"`) |
 | `ChessClockStore.kt` | `ChessClockStore` port, `DataStoreChessClockStore`, encode/decode like `HotSeatGame.kt` |
-| `ClockSounds.kt` | `ClockSounds` port (`tap()`, `flag()`); `LightClockSounds(audio: LightAudio, vibrator: LightVibrator, haptics: () -> Boolean)` with the voice pool; `synthesizeClick` / `synthesizeFlag` as pure functions returning `ShortArray` |
-| `ChessClockScreen.kt` | `ChessClockScreen` + `ChessClockViewModel` (`LightScreen`/`LightViewModel`), panes `Setup`, `Clock`, `ConfirmingReset`; `@Preview`s for not started, running, low time, paused, flagged |
-| `ClockSoundSetting.kt` | the "Clock sound" toggle store (if Q1 = yes) |
+| `ClockSounds.kt` | `ClockSounds` port (`tap()`, `lowTime()`, `flag()`); `LightClockSounds(audio: LightAudio)` with the voice pool; `synthesizeClick` / `synthesizeWarning` / `synthesizeFlag` as pure functions returning `ShortArray` |
+| `ClockSettings.kt` | `ClockSettings(sound, lowTimeWarning, vibration)` with defaults on/on/off, `ClockSettingsStore` port + DataStore adapter |
+| `ClockSettingsScreen.kt` | Settings → Clock: the three toggles, drawn like the Notifications toggle row |
+| `ChessClockScreen.kt` | `ChessClockScreen` + `ChessClockViewModel` (`LightScreen`/`LightViewModel`), panes `Setup`, `Clock`, `Resume`, `ConfirmingReset`; pause on `onAppPause`/`willHide`; vibration via `vibrator.click()` gated on the setting and `LocalHapticsEnabled`; `@Preview`s for not started, running, low time, resume, flagged |
 
 Changed:
 
 | File | Change |
 |------|--------|
-| `GamesListScreen.kt` | **CLOCK** in the `LightBottomBar` → `navigateTo { ChessClockScreen(it) }` |
-| `SettingsScreen.kt` | "Clock sound" `ToggleRow` (if Q1 = yes) |
-| Phase 3: `HotSeatGameModel.kt`, `HotSeatScreen.kt`, `HotSeatGame.kt`, `GameOutcome.kt`, `HotSeatArchive.kt` | Optional clock on the local game, `GameOutcome.TimeOut`, `archived()` mapping, clock strip above/below the board, pause in `ActionsPane`, time-control choice on a fresh board |
-| `CLAUDE.md`, `README.md` | New "Chess clock" section and rows in "The tool" table; the transient-focus note; README screenshot in `docs/screenshots/` |
+| `InfoScreen.kt` | A "Clock" row → `navigateTo { ChessClockScreen(it) }` |
+| `SettingsScreen.kt` | A "Clock" row → `ClockSettingsScreen` |
+| `CLAUDE.md`, `README.md` | New "Chess clock" section and rows in "The tool" table; the standalone-only scope; the transient-focus note; README screenshot in `docs/screenshots/` |
 
-No change to `tool/lighttool.toml`: attached audio needs no capability, and `VIBRATE` is merged by the
-SDK. Listing `android.permission.VIBRATE` there would only document intent (optional).
+No change to `GamesListScreen`, the hot seat, or the remote game code. No change to
+`tool/lighttool.toml`: attached audio needs no capability, and `VIBRATE` is merged by the SDK.
 
 ### 5.2 flamingo (iOS)
 
@@ -326,64 +333,28 @@ New, in `FlamingoChessCore/FlamingoChessCore/Sources/FlamingoChessCore/Clock/`:
 
 | File | Contents |
 |------|----------|
-| `GameClock.swift` | `TimeControl`, presets, `GameClock` (`@Observable`, time injected), `ClockSnapshot` (`Codable`), `TapResult`, formatting |
+| `GameClock.swift` | `TimeControl`, presets, `GameClock` (`@Observable`, time injected), `ClockSnapshot` (`Codable`), `TapResult`, `ClockEvent`, formatting |
 | `ChessClockStore.swift` | `ChessClockStore` protocol + `UserDefaultsChessClockStore` (`chess-clock`) |
 | `ClockSoundPlayer.swift` | `ClockSoundPlayer` port + `SystemSoundClockSoundPlayer` adapter |
-| `ChessClockView.swift` | Two halves (top rotated 180°), setup sheet, pause/reset, `.sensoryFeedback` triggers, idle-timer handling, accessibility |
-| `Resources/clock-tap.caf`, `Resources/clock-flag.caf` | Sounds (short, license-clean; generated, or recorded by the owner) |
+| `ChessClockView.swift` | Two halves (top rotated 180°), setup sheet, resume screen, pause/reset, `scenePhase` stop, `.sensoryFeedback` triggers, idle-timer handling, accessibility |
+| `Resources/clock-tap.caf`, `Resources/clock-warning.caf`, `Resources/clock-flag.caf` | Sounds (short, license-clean; generated, or recorded by the owner) |
 
 Changed:
 
 | File | Change |
 |------|--------|
 | `Checkmate/FlamingoChess/ContentView.swift` | `clockButton` (`timer`) beside `hotSeatButton`, `navigationDestination` to `ChessClockView(store:sounds:)`; extend the "is something pushed" check that lists `showHotSeat` |
-| `Checkmate/FlamingoChess/SettingsView.swift` | "Clock sound" toggle (if Q1 = yes) |
+| `Checkmate/FlamingoChess/SettingsView.swift` | "Clock" section: Clock sound, Low-time warning |
 | `Resources/Localizable.xcstrings` | New strings |
-| Phase 3: `HotSeat/HotSeatGame.swift`, `HotSeatGameModel.swift`, `HotSeatGameView.swift`, `HotSeatArchive.swift`, `Game View/StatusLine.swift` | Clock on the local game, timeout outcome, clock strip, status line "White out of time" |
 | `CLAUDE.md`, `docs/product/features/00016-chess-clock.md` (new spec), `CHANGELOG.md`, release notes | Docs |
+
+Nothing in the hot seat code, the game view, or the iMessage extension changes.
 
 ### 5.3 neoneon
 
-**No changes** for phases 1 to 3. The clock never leaves the phone.
+**No changes.** The clock never leaves the phone.
 
-## 6. Online games: why not now, and what it would take
-
-The recommendation is **no clock on remote games in this feature.** Reasons, from the code:
-
-- Remote games are effectively correspondence chess. Moves arrive by push hours apart
-  (`FlamingoPush`, `PushRegistration`), the games list shows "your turn / their turn", and the
-  iMessage extension is backend-free and passes the game in message URLs, so it can't keep time at
-  all.
-- A fair online clock must be **server-authoritative**. Neither client's clock can be trusted, and the
-  Light socket carries no history and re-syncs over HTTP after a drop.
-
-If the owner wants timed online games later (Q13), the work is a three-repo wire change:
-
-1. **neoneon:**
-   - Migration adding `time_control_base_ms`, `time_control_increment_ms` (nullable = untimed),
-     `white_remaining_ms`, `black_remaining_ms`, `turn_started_at` to `flamingo_games`, and
-     `clock_ms_after` to `flamingo_moves`.
-   - `FlamingoMoveRecorder` charges the mover `now - turn_started_at` **by the server's own receive
-     time** and adds the increment.
-   - A new status `timeout` (plus the loser), detected lazily on every read/record and by a periodic
-     sweep for games nobody touches.
-   - `GameDTO` / `MoveDTO` / `SocketAction` carry `whiteMs`, `blackMs`, `serverTime`; the invite
-     request (`InviteController.InviteRequest`) carries the time control.
-   - Push copy for "ran out of time".
-   - All of it documented in `docs/flamingo-api.md` with an ADR.
-2. **Both clients:**
-   - Show the server's times and interpolate locally between frames.
-   - Compensate latency by trusting only the server.
-   - Add `timeout` to `GameStatus` (Light `FlamingoModels.kt`, iOS `GameStatus`) **before** the server
-     emits it. Unknown statuses read as "not completed" today, so a timed-out game would sit in
-     CURRENT GAMES.
-   - Pick a time control in `CreateGameScreen` / `CreateGameView`.
-   - The iMessage extension stays untimed.
-3. **Rollout order:** clients that understand the new fields first, then the server, then the UI.
-
-That's at least as large as this whole plan, so it should be its own decision and plan.
-
-## 7. Testing
+## 6. Testing
 
 ### flamingo-chess-light
 
@@ -392,22 +363,37 @@ That's at least as large as this whole plan, so it should be its own decision an
 
 - `GameClockTest`: fixtures shared with iOS. Black's tap starts White. Tapping the idle half is
   `Ignored`. Increment is added to the tapping side. Remaining time is exact under a fake time source.
-  Pause and resume charge nothing while paused. Flag at exactly 0. A tap after an unseen flag returns
-  `Flagged`. Reset. Snapshot round-trip. Restore comes back paused. Formatting edges (`0:09.9`,
+  `pause()` charges the running side up to the pause and nothing afterwards; `resume()` restarts the
+  side to move. Low-time event fires once at 10 s, once per side, not again after an increment lifts
+  the side above 10 s, and not again after a snapshot round-trip. Flag at exactly 0. A tap after an
+  unseen flag returns `Flagged`. Reset. Snapshot round-trip. **Restore from a running snapshot comes
+  back `Paused` with the right side to move and the stored times.** Formatting edges (`0:09.9`,
   `0:10`, `59:59`, `1:00:00`).
 - `ChessClockStoreTest`: JSON round-trip, unreadable data → `null` and cleared (as `HotSeatGameTest`).
-- `ClockSoundsTest`: `synthesizeClick` / `synthesizeFlag` lengths at 44.1/48 kHz, peak within
-  `Short` range, envelope starts and ends at about 0 (no click artifacts).
+- `ClockSettingsTest`: **defaults with nothing stored are sound on, low-time warning on, vibration
+  off**; each toggle round-trips.
+- `ClockSoundsTest`: `synthesizeClick` / `synthesizeWarning` / `synthesizeFlag` lengths at 44.1/48 kHz,
+  peak within `Short` range, envelope starts and ends at about 0 (no click artifacts), warning differs
+  from the click.
 - `ChessClockViewModelTest` (if the ViewModel can be built without Android, as with the hot seat;
-  otherwise test through a plain `ChessClockController`): a recording `ClockSounds` fake hears exactly
-  one `tap()` per accepted tap, none for ignored taps, one `flag()` at flag fall.
-- Phase 3: `HotSeatGameModelTest` additions (move switches clock, take-back restores snapshot,
-  timeout outcome, insufficient-material draw), `HotSeatGameTest` (old JSON without clock fields still
-  decodes), `GameOutcomeTest` (`TimeOut` label and archived mapping).
-- **On device (LPIII or emulator as system app, `docs/system_app`):** the click is audible at normal
-  media volume. Latency feels immediate. Music in another tool pauses and resumes. Haptic fallback
-  with the LightOS haptics preference on and off. Screen stays on while running. Screen off for 2 min,
-  then back: time is correct. Kill the tool: it comes back paused.
+  otherwise test through a plain `ChessClockController`), with a recording `ClockSounds` and vibrator
+  fake:
+  - exactly one `tap()` per accepted tap, none for ignored taps, one `lowTime()` per side, one
+    `flag()` at flag fall;
+  - with Clock sound off, no sounds at all; with Low-time warning off, no `lowTime()`;
+  - vibration only when Clock vibration is on **and** the LightOS haptics flag is on;
+  - **stop on background:** `onAppPause` / `willHide` while running pauses, persists, and the
+    running side's time stops decreasing under the fake clock;
+  - **resume screen:** a new ViewModel built over a store holding a running-then-stopped snapshot
+    opens on the `Resume` pane with both times and the side to move; Continue runs that side;
+    Reset (after confirming) returns to `Setup`. A not-started snapshot opens on `Setup`, a flagged
+    one on the flagged display.
+- **On device (LPIII or emulator as system app, `docs/system_app`):** the click and the warning beep
+  are audible at normal media volume and silent at media volume 0. Latency feels immediate. Music in
+  another tool pauses and resumes. Vibration with Clock vibration on/off and the LightOS haptics
+  preference on/off. Screen stays on while running. **Power button while running: the clock stops;
+  waking shows the resume screen with the same times. Switching tools: same. Kill the tool: it
+  relaunches to the resume screen.** Confirm `onAppPause` fires on screen-off.
 
 ### flamingo (iOS)
 
@@ -415,75 +401,90 @@ That's at least as large as this whole plan, so it should be its own decision an
 
 - `GameClockTests`: the same fixtures as `GameClockTest`.
 - `ChessClockStoreTests`: an isolated `UserDefaults(suiteName: UUID().uuidString)` per test, as
-  `AppGroupStoreTests` does. The key has no `game.` prefix. The model tests use an
-  `InMemoryChessClockStore`, like `InMemoryHotSeatGameStore` in `HotSeatGameModelTests`.
-- `ChessClockViewTests`: a fake `ClockSoundPlayer` records calls per accepted tap and flag.
-- `ChessClockSnapshotTests`: not started, running, low time, paused, flagged, at default and
+  `AppGroupStoreTests` does. The key has no `game.` prefix. Restore of a running snapshot comes back
+  paused. The model tests use an `InMemoryChessClockStore`, like `InMemoryHotSeatGameStore` in
+  `HotSeatGameModelTests`.
+- `ClockSettingsTests`: **defaults are Clock sound on and Low-time warning on** with an empty suite.
+- `ChessClockViewTests` / controller tests: a fake `ClockSoundPlayer` records calls per accepted
+  tap, low-time and flag, and none with Clock sound off; a `.background` scene phase pauses and
+  persists; a store holding a stopped game opens on the resume screen, Continue runs the side to
+  move, Reset returns to setup.
+- `ChessClockSnapshotTests`: setup, running, low time, resume screen, flagged, at default and
   accessibility sizes (repo skill `.claude/skills/record-snapshot-tests`).
-- Phase 3: `HotSeatGameModelTests`, `HotSeatGameSnapshotTests`, `StatusLineTests`.
-- **On device:** haptic on every tap and on flag (the Simulator has no haptics). Sound with the
-  Silent switch on and off. Sound while music plays (it should mix, not stop the music). Idle timer.
-  Background/foreground.
-- `AccessibilityAuditUITests`: add the clock screen.
+- **On device:** haptic on every tap and on flag (the Simulator has no haptics), including with the
+  Silent switch on and Clock sound off. Sound with the Silent switch on (silent) and off (audible).
+  Sound while music plays (it should mix, not stop the music). Idle timer on while running, off when
+  paused. Lock the phone / switch apps while running: the clock stops and returns to the resume
+  screen. Kill from the app switcher: relaunch shows the resume screen.
+- `AccessibilityAuditUITests`: add the clock screen and the resume screen.
 
 ### neoneon
 
-Nothing to test for phases 1 to 3. The section 6 work would use `swift test` (SQLite) in
-`Tests/AppTests`: `FlamingoMoveRecorderTests`, `GameSocketControllerTests`, and a new timeout sweep
-test.
+Nothing to test; nothing changes.
 
-## 8. Phases
+## 7. Phases
 
-| Phase | Repo(s) | Deliverable | Depends on |
-|-------|---------|-------------|------------|
-| 1 | flamingo-chess-light | `GameClock` + tests, `ChessClockScreen` (sound, haptic fallback), CLOCK entry, persistence, docs | Q1–Q3, Q6 |
-| 2 | flamingo | Same on iOS with haptics; spec `00016-chess-clock.md`; same fixtures | Phase 1's fixtures (or done in parallel against one agreed fixture list) |
-| 3 | both | Clock attached to Local / Hot Seat games, timeout outcome, archive mapping | Phases 1–2, Q8, Q9 |
-| 4 (optional, separate plan) | all three | Timed online games, server-authoritative | Q13 |
+| Phase | Repo | Deliverable |
+|-------|------|-------------|
+| 1 | flamingo-chess-light | `GameClock` + tests, `ChessClockScreen` (sounds, optional vibration, resume screen, stop on pause), Clock row in Flamingo Chess, Settings → Clock, persistence, docs |
+| 2 | flamingo | The same on iOS with haptics, Settings section, spec `00016-chess-clock.md`, same fixtures |
 
-Phases 1 and 2 can run in parallel once the fixture list in `GameClockTest` is agreed. Each phase
-ships behind no flag: the clock is a new screen and touches no existing flow until phase 3.
+Phases 1 and 2 are independent and can run in parallel once the fixture list for `GameClockTest` /
+`GameClockTests` is agreed. Neither touches an existing flow beyond a new menu row / toolbar button
+and new settings, so neither needs a feature flag.
 
-## 9. Risks
+## 8. Risks
 
 - **Light audio is fire-and-forget.** Media volume 0 or denied focus gives a silent tap with no
-  error. The haptic fallback covers it only when the user's haptics preference is on. Mitigation:
-  README/Feedback note, and the on-device test list.
+  error. Clock vibration covers it only when the user turned it on and LightOS haptics are on.
+  Mitigation: README/Feedback note, and the on-device test list.
 - **Transient focus per tap** interrupts music on the Light. It's upstream SDK behaviour; we can only
   document it.
 - **Tap latency on Light.** `LightAudioVoice.play` does a blocking `AudioTrack.write`, so call it off
   the main thread (`Dispatchers.Default`) and keep the PCM tiny. Measure on the device.
 - **Screen-on on LightOS** may not be honoured or may be against Light's guidelines
-  (`TOOL_GUIDELINES.md`). Without it the screen dims mid-game. Verify early.
-- **Three items in the Light bottom bar** may not fit; the fallback entry point is ready (Q6).
-- **iOS Silent switch:** by default the tap sound is muted on silent, which the owner may not expect
-  (Q2).
+  (`TOOL_GUIDELINES.md`). Without it the screen times out mid-game, which (by design) stops the clock
+  and shows the resume screen: annoying, but never unfair. Verify early.
+- **Stop detection on Light.** The stop relies on `onAppPause` / `willHide` firing on screen-off and
+  tool switches. If one doesn't fire in some path, the clock would keep counting in the model while
+  unseen. Verify on device; if a gap shows up, also pause from the composable's lifecycle
+  (`Lifecycle.Event.ON_STOP`).
+- **A crash or force-kill while running** loses the in-flight turn's time (credited back to the
+  player), since the last snapshot is from the last tap. Accepted.
+- **iOS Silent switch** mutes all clock sounds; the haptic is the only feedback then. That's the
+  chosen behaviour, but worth a line in the spec so it isn't reported as a bug.
 - **Rule drift** between Kotlin and Swift. Mitigated by shared fixtures, as the hot seat already does.
-- **Phase 3 complexity:** take-back with clocks, and promotion picking time (the picker runs on the
-  mover's time, which is correct but worth a test).
 
-## 10. Open questions for the owner
+## 9. Decisions (the owner's answers)
 
-1. **Sound toggle:** should there be a "Clock sound" setting (default on) on both platforms, or is the
-   sound always on?
-2. **Silent / muted phones:** on iOS, should the tap sound obey the Silent switch (recommended; the
-   haptic still plays) or play anyway? On Light, media volume (recommended) or alarm volume?
-3. **Light haptics:** is a vibration on Light wanted too (recommended: only as a fallback, honouring
-   the LightOS haptics setting), or sound only?
-4. **Time controls:** are the presets (1+0 … 30+0) right? Is a custom time, or delay (US/Bronstein),
-   needed in v1?
-5. **Low-time warning:** a beep at 10 s left, or nothing?
-6. **Light entry point:** CLOCK as a third bottom-bar item next to LOCAL / REMOTE, or a row under
-   Flamingo Chess (the ellipsis menu)?
-7. **Light hardware keys:** should a physical key on the LPIII also tap the clock, if LightOS forwards
-   one to tools?
-8. **Local games:** should the clock pause during the board's 1.8 s turn animation, or run (like a
-   real clock, recommended)?
-9. **Flag with insufficient material:** apply the FIDE draw rule (recommended, simple approximation),
-   or is flag fall always a loss?
-10. **Screen on:** OK to keep the screen awake while a clock runs (both platforms)?
-11. **Flag in background:** is detecting a flag only when the app comes back enough, or should a
-    notification fire at flag fall?
-12. **Relaunch:** is restoring a killed clock as paused (crediting the in-flight move back) right?
-13. **Online:** do you want timed online games at some point? If yes, it gets its own plan along the
-    lines of section 6, with neoneon first.
+1. **Sound setting:** a "Clock sound" on/off setting on both platforms, default on.
+2. **Silent / muted phones:** on iOS the clock sounds respect the Silent switch; the haptic still
+   plays when silent. On Light the sounds follow media volume.
+3. **Light vibration:** a separate "Clock vibration" setting on Light, default off. When on, it
+   vibrates on every tap and still honours the LightOS haptics setting. iOS haptics are unchanged:
+   an impact on every tap, a stronger pattern at flag fall.
+4. **Time controls:** presets 1+0, 3+0, 3+2, 5+0, 5+3, 10+0, 10+5, 15+10, 30+0. No custom times or
+   delay modes in v1 (maybe later).
+5. **Low-time warning:** one beep at 10 s left, once per player per game, distinct from the tap
+   click. A "Low-time warning" setting, default on. It obeys the Clock sound setting and the iOS
+   Silent switch.
+6. **Light entry point:** a row in the Flamingo Chess ellipsis (…) menu, not a bottom-bar item.
+7. **Hardware keys:** none; on-screen taps only.
+8. **Screen on:** the screen stays awake while the clock is running, on both platforms; normal
+   sleep when paused or finished.
+9. **Backgrounding and relaunch:** the clock stops as soon as the phone sleeps or the app/tool leaves
+   the foreground (switching apps counts). Time can never run out in the background, and no
+   notifications are needed. Coming back, including after a kill and relaunch, shows a resume screen
+   with each player's remaining time, whose turn it is, a prominent Continue and a smaller Reset.
+   State is persisted so a killed app restores to that screen with the times as they were when it
+   stopped.
+10. **Scope:** standalone only. No clock in Local / Hot Seat games, remote games or the iMessage
+    extension, now or later. The clock doesn't know the board; at flag fall it shows which side ran
+    out of time and the players decide the result. No neoneon changes.
+
+### Remaining questions
+
+1. **iOS "inactive" state:** pulling down Control Center or Notification Center, or an incoming call
+   screen, puts the app in `.inactive` without reaching `.background`. The plan stops the clock only
+   on `.background` (locking and app switching both reach it), so a glance at Control Center doesn't
+   interrupt the game. Should `.inactive` stop it too?
