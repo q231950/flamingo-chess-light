@@ -28,7 +28,7 @@ result.
 | 2 | Server | **No neoneon change.** The clock never leaves the phone. |
 | 3 | Sound | A short click on **every accepted tap**, a distinct beep at 10 s left, and a flag sound, on both platforms. A **"Clock sound"** setting (default on) turns all of them off. |
 | 4 | Haptics | **iOS:** impact on every tap, a stronger pattern on flag fall, independent of the sound setting. **Light:** a separate **"Clock vibration"** setting, default **off**; when on, a vibration on every tap, still subject to the LightOS haptics setting. |
-| 5 | Timing | A pure model on a **monotonic clock**, with time injected in tests. The clock **stops as soon as the phone sleeps or the app/tool leaves the foreground**, so time never runs out in the background. |
+| 5 | Timing | A pure model on a **monotonic clock**, with time injected in tests. The clock **stops whenever it isn't in front of the players**: as soon as the phone sleeps or the app/tool leaves the foreground, and on iOS also when the app goes `.inactive` (Control Center, Notification Center, incoming-call screen). Time never runs out unseen. |
 | 6 | Resume | Coming back (including after a kill and relaunch) shows a **resume screen**: both remaining times, whose turn it is, a prominent **Continue** and a smaller **Reset**. |
 | 7 | Time controls | Presets (base + Fischer increment); the last one used is remembered. No custom times or delay modes in v1. |
 | 8 | Shared rules | One rule set, mirrored in Kotlin and Swift with **the same test fixtures** in both suites, the way `HotSeatGameModelTest` mirrors iOS's `HotSeatGameModelTests`. |
@@ -159,19 +159,24 @@ result.
 
 ### 2.5 Stopping and the resume screen
 
+- **The principle: the clock stops whenever it isn't in front of the players.**
 - **The clock stops as soon as** the phone goes to sleep, or the app/tool leaves the foreground
-  (switching to another app or tool counts), or the clock screen itself is left (back button). The
-  running side's time is charged up to that moment, then the clock is paused and persisted. Time can
-  therefore never run out in the background, and **no notifications are needed**.
-- **When the clock comes back** (foreground again, returning to the clock screen, or a relaunch after
-  the app or tool was killed) and a game was in progress, it shows the **resume screen**:
+  (switching to another app or tool counts), or the clock screen itself is left (back button). On
+  iOS it also stops when the app becomes **`.inactive`**: pulling down Control Center or
+  Notification Center, or an incoming-call screen. The running side's time is charged up to that
+  moment, then the clock is paused and persisted. Time can therefore never run out unseen, and
+  **no notifications are needed**.
+- **When the clock comes back** (foreground or `.active` again, returning to the clock screen, or a
+  relaunch after the app or tool was killed) and a game was in progress, it shows the **resume screen**:
   - each player's current remaining time,
   - whose turn it is right now (the side whose time runs on Continue),
   - a prominent **Continue** button, which starts that side's time again,
   - a smaller **Reset** button (asks first, as in 2.2).
 - The resume screen is the same one the Pause button leads to.
-- A clock that was never started opens on the setup pane; a flagged clock opens on its flagged
-  display (only Reset works there).
+- A clock that was never started reopens on the time-control picker (setup pane); a clock with a
+  flag fall reopens on the result (the flagged display) with only Reset.
+- After a crash or force-quit while running, the time used on the current turn is credited back to
+  that player (4.4).
 
 ## 3. Sound and haptics
 
@@ -275,9 +280,12 @@ GameClock(control, timeSource: () -> Long /* monotonic ms */)
   fires on screen-off.
 - **iOS:** `ContinuousClock` in the adapter that feeds `timeSource`.
   `UIApplication.shared.isIdleTimerDisabled = true` while running, false on pause, flag and
-  disappear. On **`scenePhase == .background`** (which both locking the phone and switching apps
-  reach) and on `onDisappear`, the view calls `pause()` and persists. No background execution, no
-  notifications.
+  disappear. On **any `scenePhase` other than `.active`**, i.e. **`.inactive`** (Control Center,
+  Notification Center, incoming-call screen, and on the way to the background) **and `.background`**
+  (locking the phone, switching apps), and on `onDisappear`, the view calls `pause()` and persists.
+  Pausing an already paused clock is a no-op, so `.inactive` followed by `.background` is harmless.
+  Returning to `.active` shows the resume screen, as on any other return. No background execution,
+  no notifications.
 - Because the clock is paused before the app goes away, nothing has to be credited or caught up on
   return; the resume screen just shows the paused times.
 
@@ -336,7 +344,7 @@ New, in `FlamingoChessCore/FlamingoChessCore/Sources/FlamingoChessCore/Clock/`:
 | `GameClock.swift` | `TimeControl`, presets, `GameClock` (`@Observable`, time injected), `ClockSnapshot` (`Codable`), `TapResult`, `ClockEvent`, formatting |
 | `ChessClockStore.swift` | `ChessClockStore` protocol + `UserDefaultsChessClockStore` (`chess-clock`) |
 | `ClockSoundPlayer.swift` | `ClockSoundPlayer` port + `SystemSoundClockSoundPlayer` adapter |
-| `ChessClockView.swift` | Two halves (top rotated 180°), setup sheet, resume screen, pause/reset, `scenePhase` stop, `.sensoryFeedback` triggers, idle-timer handling, accessibility |
+| `ChessClockView.swift` | Two halves (top rotated 180°), setup sheet, resume screen, pause/reset, stop on `scenePhase` `.inactive` and `.background`, `.sensoryFeedback` triggers, idle-timer handling, accessibility |
 | `Resources/clock-tap.caf`, `Resources/clock-warning.caf`, `Resources/clock-flag.caf` | Sounds (short, license-clean; generated, or recorded by the owner) |
 
 Changed:
@@ -406,16 +414,20 @@ Nothing in the hot seat code, the game view, or the iMessage extension changes.
   `HotSeatGameModelTests`.
 - `ClockSettingsTests`: **defaults are Clock sound on and Low-time warning on** with an empty suite.
 - `ChessClockViewTests` / controller tests: a fake `ClockSoundPlayer` records calls per accepted
-  tap, low-time and flag, and none with Clock sound off; a `.background` scene phase pauses and
-  persists; a store holding a stopped game opens on the resume screen, Continue runs the side to
-  move, Reset returns to setup.
+  tap, low-time and flag, and none with Clock sound off; an `.inactive` scene phase and a
+  `.background` scene phase each pause and persist (and `.inactive` then `.background` pauses once,
+  charging no extra time); returning to `.active` shows the resume screen; a store holding a stopped
+  game opens on the resume screen, Continue runs the side to move, Reset returns to setup; a
+  never-started store opens on the picker, a flagged one on the result with only Reset.
 - `ChessClockSnapshotTests`: setup, running, low time, resume screen, flagged, at default and
   accessibility sizes (repo skill `.claude/skills/record-snapshot-tests`).
 - **On device:** haptic on every tap and on flag (the Simulator has no haptics), including with the
   Silent switch on and Clock sound off. Sound with the Silent switch on (silent) and off (audible).
   Sound while music plays (it should mix, not stop the music). Idle timer on while running, off when
   paused. Lock the phone / switch apps while running: the clock stops and returns to the resume
-  screen. Kill from the app switcher: relaunch shows the resume screen.
+  screen. **Pull down Control Center, pull down Notification Center, take an incoming call while
+  running: the clock stops each time and the resume screen shows on return.** Kill from the app
+  switcher: relaunch shows the resume screen.
 - `AccessibilityAuditUITests`: add the clock screen and the resume screen.
 
 ### neoneon
@@ -451,6 +463,8 @@ and new settings, so neither needs a feature flag.
   (`Lifecycle.Event.ON_STOP`).
 - **A crash or force-kill while running** loses the in-flight turn's time (credited back to the
   player), since the last snapshot is from the last tap. Accepted.
+- **A glance at Control Center stops the iOS clock.** By design (the clock stops whenever it isn't
+  in front of the players), but a player may be surprised once; the spec should say so.
 - **iOS Silent switch** mutes all clock sounds; the haptic is the only feedback then. That's the
   chosen behaviour, but worth a line in the spec so it isn't reported as a bug.
 - **Rule drift** between Kotlin and Swift. Mitigated by shared fixtures, as the hot seat already does.
@@ -481,10 +495,26 @@ and new settings, so neither needs a feature flag.
 10. **Scope:** standalone only. No clock in Local / Hot Seat games, remote games or the iMessage
     extension, now or later. The clock doesn't know the board; at flag fall it shows which side ran
     out of time and the players decide the result. No neoneon changes.
+11. **iOS `.inactive`:** Control Center, Notification Center and the incoming-call screen (which put
+    the app in `.inactive` without reaching `.background`) also stop the clock, exactly like
+    `.background`, with the same resume screen on return. The principle: the clock stops whenever
+    it isn't in front of the players.
+12. **Never-started clock:** reopens on the time-control picker.
+13. **Flagged clock:** reopens on the result, with only Reset.
+14. **Crash or force-quit while running:** the time used on the current turn is credited back to
+    that player (the last snapshot is the last tap's).
 
-### Remaining questions
+## 10. Possibly later (not v1, not a phase)
 
-1. **iOS "inactive" state:** pulling down Control Center or Notification Center, or an incoming call
-   screen, puts the app in `.inactive` without reaching `.background`. The plan stops the clock only
-   on `.background` (locking and app switching both reach it), so a glance at Control Center doesn't
-   interrupt the game. Should `.inactive` stop it too?
+A future idea only, recorded so it isn't lost. It stays within the standalone real-board scope: it
+would show the same over-the-board clock, never a digital game.
+
+- **iOS Live Activity as the clock.** Show the clock on the Lock Screen and in the Dynamic Island
+  via ActivityKit: both remaining times at a glance and whose turn it is, and maybe tapping from the
+  Lock Screen through App Intents interactive buttons.
+- **The tension to resolve then:** v1 stops the clock when the phone sleeps or the app leaves the
+  foreground (decisions 9 and 11). A Live Activity is only meaningful if that rule is revisited, e.g.
+  a running Live Activity keeps the clock going while it's visible. Otherwise it could just show the
+  paused state.
+- It would need a **widget extension target** in the iOS app. The Light Phone has no equivalent, so
+  it would be iOS-only.
