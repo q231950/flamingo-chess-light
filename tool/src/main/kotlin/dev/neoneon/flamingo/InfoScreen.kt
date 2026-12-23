@@ -56,7 +56,7 @@ enum class LegalDoc(
 
 /**
  * "Flamingo Chess", behind the ellipsis in the Games top bar (it was called Info): the
- * [ArchiveScreen], [SettingsScreen] (account name, board display and
+ * [ChessClockScreen], the [ArchiveScreen], [SettingsScreen] (account name, board display, clock and
  * notifications), the [FeedbackScreen], and the legal docs.
  */
 class InfoScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(sealedActivity) {
@@ -87,6 +87,11 @@ class InfoScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(
                         .fillMaxWidth()
                         .padding(start = 1f.gridUnitsAsDp()),
                 ) {
+                    // The over-the-board clock. Shown whatever the service status says: it never
+                    // talks to the server.
+                    InfoRow(title = "Clock") {
+                        navigateTo(screenFactory = { ChessClockScreen(it) })
+                    }
                     InfoRow(title = "Archive") {
                         navigateTo(screenFactory = { ArchiveScreen(it) })
                     }
