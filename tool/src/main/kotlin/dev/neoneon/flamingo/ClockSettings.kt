@@ -13,12 +13,12 @@ import kotlinx.coroutines.flow.map
  * - [sound]: the tap click, the low-time beep and the flag sound. Off silences all of them.
  * - [lowTimeWarning]: the one beep per side at 10 s left (only heard while [sound] is on).
  * - [vibration]: a vibration on every accepted tap, still subject to the LightOS haptics setting.
- *   Off by default: on the Light the sound is the main feedback.
+ *   On by default: it's felt with the ringer silent or on vibrate, when the sounds aren't heard.
  */
 data class ClockSettings(
     val sound: Boolean = true,
     val lowTimeWarning: Boolean = true,
-    val vibration: Boolean = false,
+    val vibration: Boolean = true,
 )
 
 private val clockSoundKey = booleanPreferencesKey("FLAMINGO_CLOCK_SOUND")

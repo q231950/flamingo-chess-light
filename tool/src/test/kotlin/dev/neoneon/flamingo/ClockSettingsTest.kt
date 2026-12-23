@@ -15,8 +15,8 @@ class ClockSettingsTest {
     fun tearDown() = test.close()
 
     @Test
-    fun defaultsWithNothingStoredAreSoundOnWarningOnVibrationOff() = runBlocking {
-        val expected = ClockSettings(sound = true, lowTimeWarning = true, vibration = false)
+    fun defaultsWithNothingStoredAreSoundOnWarningOnVibrationOn() = runBlocking {
+        val expected = ClockSettings(sound = true, lowTimeWarning = true, vibration = true)
         assertEquals(expected, ClockSettings())
         assertEquals(expected, parseClockSettings(null, null, null))
         assertEquals(expected, store.settings.first())
@@ -40,17 +40,21 @@ class ClockSettingsTest {
 
     @Test
     fun vibrationRoundTrips() = runBlocking {
-        store.setVibration(true)
-        assertEquals(ClockSettings(vibration = true), store.settings.first())
         store.setVibration(false)
         assertEquals(ClockSettings(vibration = false), store.settings.first())
+        store.setVibration(true)
+        assertEquals(ClockSettings(vibration = true), store.settings.first())
     }
 
     @Test
     fun eachKeyFallsBackOnItsOwn() {
         assertEquals(
-            ClockSettings(sound = false, lowTimeWarning = true, vibration = true),
-            parseClockSettings(sound = false, lowTimeWarning = null, vibration = true),
+            ClockSettings(sound = false, lowTimeWarning = true, vibration = false),
+            parseClockSettings(sound = false, lowTimeWarning = null, vibration = false),
+        )
+        assertEquals(
+            ClockSettings(sound = true, lowTimeWarning = false, vibration = true),
+            parseClockSettings(sound = null, lowTimeWarning = false, vibration = null),
         )
     }
 }

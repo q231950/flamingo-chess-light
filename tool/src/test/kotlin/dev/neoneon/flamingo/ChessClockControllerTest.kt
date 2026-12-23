@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 
 /**
  * The chess clock screen's rules, through [ChessClockController] — the ViewModel only adds the
- * DataStore, the SDK's audio and vibrator, and the display tick, which are tried on a device.
+ * DataStore, the sounds, the SDK's vibrator and the display tick, which are tried on a device.
  * Sounds, vibration and writes are recorded.
  */
 class ChessClockControllerTest {
@@ -244,8 +244,15 @@ class ChessClockControllerTest {
     // MARK: Vibration
 
     @Test
-    fun noVibrationByDefault() {
+    fun vibratesByDefault() {
         val controller = started()
+        controller.tap(ClockSide.White, hapticsEnabled = true)
+        assertEquals(1, vibrations)
+    }
+
+    @Test
+    fun noVibrationWithClockVibrationOff() {
+        val controller = started(settings = ClockSettings(vibration = false))
         controller.tap(ClockSide.White, hapticsEnabled = true)
         assertEquals(0, vibrations)
     }
@@ -260,8 +267,8 @@ class ChessClockControllerTest {
     }
 
     @Test
-    fun noVibrationWhileLightOsHapticsAreOff() {
-        val controller = started(settings = ClockSettings(vibration = true))
+    fun noVibrationWhileLightOsHapticsAreOffEvenByDefault() {
+        val controller = started()
         controller.tap(ClockSide.White, hapticsEnabled = false)
         assertEquals(0, vibrations)
     }
