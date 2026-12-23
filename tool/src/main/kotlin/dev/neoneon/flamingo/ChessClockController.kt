@@ -33,7 +33,7 @@ data class ChessClockState(
 /**
  * The chess clock screen's rules, apart from Android so they can be tested: which pane shows, what
  * a tap does, and when a sound, a vibration or a write happens. [ChessClockViewModel] wraps it with
- * the DataStore, the SDK's audio and vibrator, and a display tick.
+ * the DataStore, the ring-stream sounds, the SDK's vibrator, and a display tick.
  *
  * - **Sounds** come only from [tap]'s and [tick]'s results: the click for an accepted tap and
  *   nothing for an ignored one, the low-time beep once per side, the flag sound once. [settings]

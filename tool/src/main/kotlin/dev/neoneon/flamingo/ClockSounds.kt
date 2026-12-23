@@ -1,8 +1,10 @@
 package dev.neoneon.flamingo
 
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.util.Log
 import com.thelightphone.sdk.audio.LightAudio
-import com.thelightphone.sdk.audio.LightAudioUsage
-import com.thelightphone.sdk.audio.LightAudioVoice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -30,47 +32,175 @@ interface ClockSounds {
 }
 
 /**
- * [ClockSounds] through the SDK's PCM voices, all synthesized once, up front, so a tap costs one
- * `play()`. Every voice uses [LightAudioUsage.Music], so media volume governs every clock sound.
+ * [ClockSounds] on the ring stream, so the **ringer volume** governs every clock sound: silent at
+ * ringer volume 0 and whenever the ringer is set to silent or vibrate (Clock vibration still
+ * applies then). All three sounds are synthesized and loaded into their own static `AudioTrack`s
+ * once, up front, so a tap costs a rewind and a `play()`.
  *
- * Two voices take turns with the click, so a quick second tap doesn't cut the first one short. The
- * warning and the flag have a third voice of their own: a voice rebuilds its `AudioTrack` whenever
- * the buffer length changes, and that rebuild shouldn't land on the next tap.
+ * Not the SDK's `LightAudioVoice`: its usages are media, speech, alarm and voice call — none follows
+ * the ringer — and every `play()` takes transient audio focus, which pauses music in another tool.
+ * These tracks ask for no focus, so a click mixes over music instead of interrupting it. The SDK's
+ * [LightAudio] is still asked for the output sample rate.
  *
- * `LightAudioVoice.play` writes blocking and asks for audio focus, so it runs off the main thread on
- * [scope]. Each `play()` takes transient audio focus — music in another tool pauses briefly per tap.
- * That's the SDK's behaviour and can't be changed from the tool.
+ * Everything runs on one background thread, in order: building the tracks first, then each sound,
+ * so a tap that comes in while they're still being built waits for them rather than being lost.
  */
 class LightClockSounds(audio: LightAudio, private val scope: CoroutineScope) : ClockSounds {
-    private val sampleRate = audio.capabilities.sampleRate.takeIf { it > 0 } ?: FALLBACK_SAMPLE_RATE
-    private val click = synthesizeClick(sampleRate)
-    private val warning = synthesizeWarning(sampleRate)
-    private val flagSound = synthesizeFlag(sampleRate)
-    private val tapVoices = List(TAP_VOICES) { audio.newVoice(LightAudioUsage.Music, sampleRate) }
-    private val alertVoice = audio.newVoice(LightAudioUsage.Music, sampleRate)
-    private var nextTapVoice = 0
+    private val thread = Dispatchers.Default.limitedParallelism(1)
+    private val lock = Any()
+    private var sounds: RotatingClockSounds? = null
+    private var released = false
 
-    override fun tap() {
-        val voice = tapVoices[nextTapVoice]
-        nextTapVoice = (nextTapVoice + 1) % tapVoices.size
-        play(voice, click)
+    init {
+        val sampleRate = audio.capabilities.sampleRate.takeIf { it > 0 } ?: FALLBACK_SAMPLE_RATE
+        scope.launch(thread) {
+            val click = synthesizeClick(sampleRate)
+            val built = RotatingClockSounds(
+                tapTones = List(TAP_TONES) { RingStreamTone(click, sampleRate) },
+                warning = RingStreamTone(synthesizeWarning(sampleRate), sampleRate),
+                flag = RingStreamTone(synthesizeFlag(sampleRate), sampleRate),
+            )
+            synchronized(lock) {
+                if (released) built.release() else sounds = built
+            }
+        }
     }
 
-    override fun lowTime() = play(alertVoice, warning)
+    override fun tap() = onThread { it.tap() }
 
-    override fun flag() = play(alertVoice, flagSound)
+    override fun lowTime() = onThread { it.lowTime() }
+
+    override fun flag() = onThread { it.flag() }
 
     override fun release() {
-        (tapVoices + alertVoice).forEach(LightAudioVoice::release)
+        synchronized(lock) {
+            released = true
+            sounds?.release()
+            sounds = null
+        }
     }
 
-    private fun play(voice: LightAudioVoice, pcm: ShortArray) {
-        scope.launch(Dispatchers.Default) { voice.play(pcm) }
+    private fun onThread(action: (ClockSounds) -> Unit) {
+        scope.launch(thread) { synchronized(lock) { sounds?.let(action) } }
     }
 
     private companion object {
-        const val TAP_VOICES = 2
+        const val TAP_TONES = 2
         const val FALLBACK_SAMPLE_RATE = 48_000
+    }
+}
+
+/** One sound, loaded once and replayed from its start on every [play]. */
+interface ClockTone {
+    fun play()
+    fun release()
+}
+
+/**
+ * Which [ClockTone] each sound plays on. Two tones take turns with the click, so a quick second tap
+ * doesn't cut the first one short; the warning and the flag have a tone each, so nothing is ever
+ * reloaded between sounds. After [release] nothing plays.
+ */
+class RotatingClockSounds(
+    private val tapTones: List<ClockTone>,
+    private val warning: ClockTone,
+    private val flag: ClockTone,
+) : ClockSounds {
+    private var nextTapTone = 0
+    private var released = false
+
+    init {
+        require(tapTones.isNotEmpty()) { "The click needs at least one tone" }
+    }
+
+    override fun tap() {
+        if (released) return
+        val tone = tapTones[nextTapTone]
+        nextTapTone = (nextTapTone + 1) % tapTones.size
+        tone.play()
+    }
+
+    override fun lowTime() {
+        if (!released) warning.play()
+    }
+
+    override fun flag() {
+        if (!released) flag.play()
+    }
+
+    override fun release() {
+        if (released) return
+        released = true
+        (tapTones + warning + flag).forEach(ClockTone::release)
+    }
+}
+
+/**
+ * The attributes every clock sound plays with. `USAGE_NOTIFICATION_RINGTONE` is the usage Android
+ * maps to `STREAM_RING`, so the ringer volume and the ringer mode govern it. (`USAGE_NOTIFICATION`
+ * would follow the notification volume, which Android may set apart from the ringer.)
+ */
+internal const val CLOCK_SOUND_USAGE = AudioAttributes.USAGE_NOTIFICATION_RINGTONE
+internal const val CLOCK_SOUND_CONTENT_TYPE = AudioAttributes.CONTENT_TYPE_SONIFICATION
+
+/**
+ * A [ClockTone] as a static `AudioTrack` on the ring stream, the PCM written once. No audio focus.
+ * If the track can't be built the tone stays silent; the clock works without it.
+ */
+private class RingStreamTone(pcm: ShortArray, sampleRate: Int) : ClockTone {
+    private val track: AudioTrack? = build(pcm, sampleRate)
+
+    override fun play() {
+        val track = track ?: return
+        try {
+            if (track.playState != AudioTrack.PLAYSTATE_STOPPED) track.stop()
+            // A static track's head sits at the end after playing; rewind it to replay.
+            track.reloadStaticData()
+            track.play()
+        } catch (exception: IllegalStateException) {
+            Log.e(TAG, "Clock sound failed to play", exception)
+        }
+    }
+
+    override fun release() {
+        track?.release()
+    }
+
+    private companion object {
+        const val TAG = "ClockSounds"
+
+        fun build(pcm: ShortArray, sampleRate: Int): AudioTrack? {
+            val track = try {
+                AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(CLOCK_SOUND_USAGE)
+                            .setContentType(CLOCK_SOUND_CONTENT_TYPE)
+                            .build(),
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .build(),
+                    )
+                    .setBufferSizeInBytes(pcm.size * Short.SIZE_BYTES)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                    .build()
+            } catch (exception: Exception) {
+                Log.e(TAG, "Clock sound track build failed", exception)
+                return null
+            }
+            val written = track.write(pcm, 0, pcm.size)
+            if (written != pcm.size || track.state != AudioTrack.STATE_INITIALIZED) {
+                Log.e(TAG, "Clock sound track not ready: wrote $written, state ${track.state}")
+                track.release()
+                return null
+            }
+            return track
+        }
     }
 }
 
