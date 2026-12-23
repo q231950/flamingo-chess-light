@@ -39,7 +39,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Settings, reached from Flamingo Chess: [AccountScreen], [BoardSettingsScreen], and the Notifications toggle.
+ * Settings, reached from Flamingo Chess: [AccountScreen], [BoardSettingsScreen], [ClockSettingsScreen],
+ * and the Notifications toggle.
  *
  * Notifications are off until the player turns them on here, and that is the only place the tool
  * asks for `POST_NOTIFICATIONS` — see [NotificationsToggle]. `ToolEntryPoint` follows the setting:
@@ -104,6 +105,9 @@ class SettingsScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Un
                     DetailRow(title = "Board", detail = BOARD_SETTINGS_DETAIL) {
                         navigateTo(screenFactory = { BoardSettingsScreen(it) })
                     }
+                    DetailRow(title = "Clock", detail = CLOCK_SETTINGS_DETAIL) {
+                        navigateTo(screenFactory = { ClockSettingsScreen(it) })
+                    }
                     ToggleRow(
                         title = "Notifications",
                         on = enabled,
@@ -141,6 +145,9 @@ const val ACCOUNT_SETTINGS_DETAIL = "The name your opponent sees."
 /** What Settings → Board holds, said under its row: today only [LastMoveVisibility]. */
 internal const val BOARD_SETTINGS_DETAIL = "How the last move is marked"
 
+/** What Settings → Clock holds, said under its row. */
+internal const val CLOCK_SETTINGS_DETAIL = "Sound, low-time warning and vibration"
+
 /**
  * A row that opens a screen, with a few words under the title saying what is there — so it reads
  * as a way in, beside the toggle row. The words are tappable too, and styled like the
@@ -171,7 +178,7 @@ private fun DetailRow(title: String, detail: String, onClick: () -> Unit) {
  * the state to accessibility services, so the icon itself needs no description.
  */
 @Composable
-private fun ToggleRow(title: String, on: Boolean, onToggle: (Boolean) -> Unit) {
+internal fun ToggleRow(title: String, on: Boolean, onToggle: (Boolean) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()

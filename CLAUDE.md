@@ -106,9 +106,13 @@ the SDK supplies the back button. Screens come in `LightScreen` / `LightViewMode
 | `PlayerIdentity` | One player ID per installation, in DataStore, plus its server registration and cached display name |
 | `PlayerKeyStore` / `SignedRequestPayload` | The AndroidKeyStore signing key, and the canonical payload every signed request agrees on |
 | `AccountScreen` | This install's display name — view and rename, reached from Flamingo Chess → Settings |
-| `SettingsScreen` | Settings, reached from Flamingo Chess: Account (`ACCOUNT_SETTINGS_DETAIL` under it), Board (with `BOARD_SETTINGS_DETAIL` under it, so the row reads as a way in), and the Notifications toggle (`LightIcons.TOGGLE_STATE_ON` / `TOGGLE_STATE_OFF`, drawn like LightOS's own toggle rows) |
+| `SettingsScreen` | Settings, reached from Flamingo Chess: Account (`ACCOUNT_SETTINGS_DETAIL` under it), Board (with `BOARD_SETTINGS_DETAIL` under it, so the row reads as a way in), Clock (`CLOCK_SETTINGS_DETAIL`), and the Notifications toggle (`LightIcons.TOGGLE_STATE_ON` / `TOGGLE_STATE_OFF`, drawn like LightOS's own toggle rows) |
 | `BoardSettingsScreen` / `LastMoveVisibility` | Settings → Board: last-move marking (`Hidden` / `Latest` / `OpponentOnly`) |
-| `InfoScreen` | Titled "Flamingo Chess" (it was Info), behind the ellipsis in the Games top bar: Archive, Settings, Feedback, and the legal docs |
+| `InfoScreen` | Titled "Flamingo Chess" (it was Info), behind the ellipsis in the Games top bar: Clock, Archive, Settings, Feedback, and the legal docs |
+| `ChessClockScreen` / `ChessClockController` / `GameClock` | Flamingo Chess → Clock: the standalone over-the-board chess clock — see Chess clock below |
+| `ChessClockStore` (port) / `DataStoreChessClockStore` (adapter) | The one stored clock (`FLAMINGO_CHESS_CLOCK`) and the last preset used (`FLAMINGO_CLOCK_PRESET`) |
+| `ClockSounds` (port) / `LightClockSounds` (adapter) | The clock's click, low-time beep and flag sound, synthesized PCM on ring-stream `AudioTrack`s (ringer volume), rotated by `RotatingClockSounds` |
+| `ClockSettingsScreen` / `ClockSettings` / `ClockSettingsStore` (port) / `DataStoreClockSettingsStore` (adapter) | Settings → Clock: Clock sound (on), Low-time warning (on), Clock vibration (on) |
 | `FeedbackScreen` / `Feedback` | Flamingo Chess → Feedback: a short description of Flamingo Chess (in a scroll view) and plain, non-interactive text inviting feedback, suggestions or questions by email to flamingo@neoneon.dev (no `mailto:` link; the Light Phone has no mailto support). Text lives in `Feedback`, which `FeedbackTest` pins |
 
 Keep the transport behind the `LiveTransport` port — `KtorLiveTransport` is the only thing
@@ -180,6 +184,55 @@ Two people, one phone — `LOCAL` in the Games bottom bar, titled "Local" on scr
   board over as Reset does. Moved, not copied: a take-back on an archived game would leave two
   versions of it. The outcome is stored as iOS stores it (`whiteWins` / `blackWins` / `draw`), so
   the list never replays a game. Mirrors iOS's `docs/product/features/00009-hot-seat-archive.md`.
+
+## Chess clock
+
+**Flamingo Chess → Clock** (`ChessClockScreen`): a two-sided clock for two people playing on a
+real board. Planned in `docs/chess-clock-plan.md`, whose Decisions section is the owner's; iOS
+mirrors it (`flamingo`'s `GameClock`, same fixtures as `GameClockTest`).
+
+- **Standalone only, for good.** It never touches the board, local or remote games, or the
+  server, and doesn't know the position: at a flag it says which side ran out (`TIME`) and the
+  players decide the result. Like LOCAL, it's offered whatever the service status says.
+- **`GameClock` holds the rules**, plain Kotlin with the time injected (`SystemClock.elapsedRealtime`
+  in the app). It never ticks by itself: a running side's time is computed from the monotonic
+  source, so display ticks can't drift it. Black's tap starts White; only the running side's tap
+  counts; Fischer increment on each turn-ending tap. Not called `Clock` — chesskit's `Clock` is the
+  fifty-move counter.
+- **`ChessClockController` holds the screen's rules** (panes Setup / Clock / Resume /
+  ConfirmingReset, sounds, vibration, writes), so they're JVM tests; `ChessClockViewModel` adds
+  the DataStore, the audio, the vibrator and a 100 ms display tick (50 ms below 10 s) that runs
+  only while the clock does.
+- **Sound only from results:** the click for `TapResult.Accepted` (none for `Ignored` — a sound on
+  an ignored tap would read as a turn ended), the low-time beep for `ClockEvent.LowTime` (once per
+  side per game, kept in the snapshot), the flag sound once.
+- **The sounds follow the ringer volume**, not media: each is a static `AudioTrack` of our own with
+  `AudioAttributes.USAGE_NOTIFICATION_RINGTONE` (→ `STREAM_RING`; `USAGE_NOTIFICATION` would follow
+  the notification volume), PCM written once, replayed by rewind + `play()`. Silent at ringer
+  volume 0 and with the ringer on silent or vibrate — Android mutes the stream; the tool can't
+  read the ringer anyway (`getSystemService` is blocked). Not the SDK's `LightAudioVoice`: its
+  usages are media, speech, alarm and voice call, and each `play()` takes transient audio focus,
+  which paused music in another tool on every tap. **No audio focus is requested**, so music keeps
+  playing under the clicks. Two tracks rotate for the click, the beep and the flag have one each,
+  so nothing is rebuilt between sounds (`RotatingClockSounds`, tested). They're built and played
+  on one background thread, in order, so a very early tap waits for the build instead of being
+  lost.
+- **Vibration** (`sealedActivity.vibrator.click()`) on accepted taps while Clock vibration is on
+  (the default, `FLAMINGO_CLOCK_VIBRATION` absent = on) *and* `LocalHapticsEnabled` (the LightOS
+  haptics setting).
+- **The clock stops whenever it isn't in front of the players**: `onAppPause` (sleep, another
+  tool) and `onScreenHide` (leaving the screen) pause and store it, and it comes back on the
+  resume pane (both times, side to move, CONTINUE, a smaller Reset). Never started → the picker;
+  flagged → the result, with only RESET.
+- **Stored** as JSON under **`FLAMINGO_CHESS_CLOCK`** on every accepted tap, stop, flag, reset and
+  setup choice, through one writer that lives outside `viewModelScope` (the stop write on leaving
+  the screen is sent just before the ViewModel is cleared). No monotonic readings are stored;
+  `GameClock.restore` always comes back paused, so a crash mid-turn credits that turn's time back.
+  Unreadable data is cleared.
+- **Screen on while running** via Compose's `Modifier.keepScreenOn()` on the clock pane. Not
+  `LocalView.current.keepScreenOn`: `LocalView.current` is a `:lint-rules` error in tools.
+- Taps register on finger-down (`awaitFirstDown`), as a physical clock's button does. No hardware
+  keys.
 
 ## Archive
 
