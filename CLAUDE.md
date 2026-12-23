@@ -111,8 +111,8 @@ the SDK supplies the back button. Screens come in `LightScreen` / `LightViewMode
 | `InfoScreen` | Titled "Flamingo Chess" (it was Info), behind the ellipsis in the Games top bar: Clock, Archive, Settings, Feedback, and the legal docs |
 | `ChessClockScreen` / `ChessClockController` / `GameClock` | Flamingo Chess → Clock: the standalone over-the-board chess clock — see Chess clock below |
 | `ChessClockStore` (port) / `DataStoreChessClockStore` (adapter) | The one stored clock (`FLAMINGO_CHESS_CLOCK`) and the last preset used (`FLAMINGO_CLOCK_PRESET`) |
-| `ClockSounds` (port) / `LightClockSounds` (adapter) | The clock's click, low-time beep and flag sound, synthesized PCM through the SDK's `LightAudioVoice` |
-| `ClockSettingsScreen` / `ClockSettings` / `ClockSettingsStore` (port) / `DataStoreClockSettingsStore` (adapter) | Settings → Clock: Clock sound (on), Low-time warning (on), Clock vibration (off) |
+| `ClockSounds` (port) / `LightClockSounds` (adapter) | The clock's click, low-time beep and flag sound, synthesized PCM on ring-stream `AudioTrack`s (ringer volume), rotated by `RotatingClockSounds` |
+| `ClockSettingsScreen` / `ClockSettings` / `ClockSettingsStore` (port) / `DataStoreClockSettingsStore` (adapter) | Settings → Clock: Clock sound (on), Low-time warning (on), Clock vibration (on) |
 | `FeedbackScreen` / `Feedback` | Flamingo Chess → Feedback: a short description of Flamingo Chess (in a scroll view) and plain, non-interactive text inviting feedback, suggestions or questions by email to flamingo@neoneon.dev (no `mailto:` link; the Light Phone has no mailto support). Text lives in `Feedback`, which `FeedbackTest` pins |
 
 Keep the transport behind the `LiveTransport` port — `KtorLiveTransport` is the only thing
@@ -205,13 +205,21 @@ mirrors it (`flamingo`'s `GameClock`, same fixtures as `GameClockTest`).
   only while the clock does.
 - **Sound only from results:** the click for `TapResult.Accepted` (none for `Ignored` — a sound on
   an ignored tap would read as a turn ended), the low-time beep for `ClockEvent.LowTime` (once per
-  side per game, kept in the snapshot), the flag sound once. All through `LightAudioUsage.Music`,
-  so media volume governs them. Every `LightAudioVoice.play` takes transient audio focus, so music
-  in another tool pauses briefly per tap — the SDK's behaviour, documented, not worked around.
-  Two voices rotate for the click; the beep and flag have a third, since a voice rebuilds its
-  `AudioTrack` whenever the buffer length changes.
-- **Vibration** (`sealedActivity.vibrator.click()`) on accepted taps only while Clock vibration
-  is on *and* `LocalHapticsEnabled` (the LightOS haptics setting).
+  side per game, kept in the snapshot), the flag sound once.
+- **The sounds follow the ringer volume**, not media: each is a static `AudioTrack` of our own with
+  `AudioAttributes.USAGE_NOTIFICATION_RINGTONE` (→ `STREAM_RING`; `USAGE_NOTIFICATION` would follow
+  the notification volume), PCM written once, replayed by rewind + `play()`. Silent at ringer
+  volume 0 and with the ringer on silent or vibrate — Android mutes the stream; the tool can't
+  read the ringer anyway (`getSystemService` is blocked). Not the SDK's `LightAudioVoice`: its
+  usages are media, speech, alarm and voice call, and each `play()` takes transient audio focus,
+  which paused music in another tool on every tap. **No audio focus is requested**, so music keeps
+  playing under the clicks. Two tracks rotate for the click, the beep and the flag have one each,
+  so nothing is rebuilt between sounds (`RotatingClockSounds`, tested). They're built and played
+  on one background thread, in order, so a very early tap waits for the build instead of being
+  lost.
+- **Vibration** (`sealedActivity.vibrator.click()`) on accepted taps while Clock vibration is on
+  (the default, `FLAMINGO_CLOCK_VIBRATION` absent = on) *and* `LocalHapticsEnabled` (the LightOS
+  haptics setting).
 - **The clock stops whenever it isn't in front of the players**: `onAppPause` (sleep, another
   tool) and `onScreenHide` (leaving the screen) pause and store it, and it comes back on the
   resume pane (both times, side to move, CONTINUE, a smaller Reset). Never started → the picker;

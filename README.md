@@ -43,9 +43,10 @@ whose time is running is shown in reverse.
 
 Every tap clicks, a beep sounds when a player is down to 10 seconds, and when a player's time
 runs out their half says **TIME** — the clock doesn't know the position, so the result is yours to
-call. The sounds follow the media volume, and they briefly pause music playing in another tool.
-Turn them off, turn the low-time beep off, or have each tap vibrate, under **Flamingo Chess →
-Settings → Clock**.
+call. The sounds follow the ringer volume, so with the ringer on silent or vibrate the clock is
+quiet, and music playing in another tool carries on under them. Each tap also vibrates (while
+haptics are on for the Light Phone). Turn the sounds off, turn the low-time beep off, or turn the
+vibration off, under **Flamingo Chess → Settings → Clock**.
 
 The clock only runs while it's in front of you: if the phone goes to sleep or you leave Flamingo
 Chess, it stops, and when you come back it shows both times and whose turn it is, with

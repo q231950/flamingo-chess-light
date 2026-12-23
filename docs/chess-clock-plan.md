@@ -28,7 +28,7 @@ result.
 | 1 | What the clock is | A two-sided **over-the-board chess clock**: each player has a half of the screen and taps it to end their turn, as with a physical clock. Standalone only (see Scope). |
 | 2 | Server | **No neoneon change.** The clock never leaves the phone. |
 | 3 | Sound | A short click on **every accepted tap**, a distinct beep at 10 s left, and a flag sound, on both platforms. A **"Clock sound"** setting (default on) turns all of them off. |
-| 4 | Haptics | **iOS:** impact on every tap, a stronger pattern on flag fall, independent of the sound setting. **Light:** a separate **"Clock vibration"** setting, default **off**; when on, a vibration on every tap, still subject to the LightOS haptics setting. |
+| 4 | Haptics | **iOS:** impact on every tap, a stronger pattern on flag fall, independent of the sound setting. **Light:** a separate **"Clock vibration"** setting, default **on** (it was off until the owner revised decision 3); a vibration on every tap, still subject to the LightOS haptics setting. |
 | 5 | Timing | A pure model on a **monotonic clock**, with time injected in tests. The clock **stops whenever it isn't in front of the players**: as soon as the phone sleeps or the app/tool leaves the foreground, and on iOS also when the app goes `.inactive` (Control Center, Notification Center, incoming-call screen). Time never runs out unseen. |
 | 6 | Resume | Coming back (including after a kill and relaunch) shows a **resume screen**: both remaining times, whose turn it is, a prominent **Continue** and a smaller **Reset**. |
 | 7 | Time controls | Presets (base + Fischer increment); the last one used is remembered. No custom times or delay modes in v1. |
@@ -65,8 +65,12 @@ result.
     in another tool pauses briefly on every tap. We can't change this from `:tool`.
   - `play()` **reports nothing**. If focus is denied or the `AudioTrack` fails, it only logs. The tool
     can't tell whether the click was heard.
-  - `LightAudioUsage.Music` follows **media volume**: with media volume at 0 the click is silent.
-    That's the chosen behaviour (decision 2).
+  - `LightAudioUsage` offers only `Music` and `Speech` (media volume), `Alarm` (alarm volume) and
+    `VoiceCall`. **None follows the ringer volume**, which decision 2 now asks for, so the clock
+    doesn't use `LightAudioVoice` (see 3.1).
+  - A tool can't reach `AudioManager` (`getSystemService` is blocked by the plugin's source
+    checks), so it can't read the ringer mode or volume. It doesn't need to: a stream that the
+    ringer governs is muted by Android itself.
   - Assets: Light's builder copies `tool/src/main/assets/**`, so a bundled WAV would work too. A
     synthesized click needs no asset and no decoder, so it's preferred.
 - **Haptics:** `sealedActivity.vibrator: LightVibrator` (`sdk/ui/.../LightVibrator.kt`) with
@@ -189,24 +193,40 @@ result.
 - **Low-time beep:** one tone of about 200 ms at about 1 kHz, clearly different from the click,
   also pre-generated.
 - **Flag sound:** three 150 ms beeps at about 880 Hz with 100 ms gaps, also pre-generated.
-- **Playback:** a pool of **2 `LightAudioVoice`s** (`LightAudioUsage.Music`, so **media volume**
-  governs every clock sound), rotated, so a fast second tap doesn't cut the first one short.
-  *Implemented as:* 2 rotating voices for the click plus a third for the warning and flag sounds,
-  because a voice rebuilds its `AudioTrack` whenever the buffer length changes, and that rebuild
-  shouldn't land on the next tap. The pool
-  is created in the ViewModel from `DefaultLightAudio(sealedActivity)` and released in
-  `onCleared()`, as the SDK README prescribes.
-- **Vibration:** a **"Clock vibration"** setting, default **off**. When on, every accepted tap calls
-  `sealedActivity.vibrator.click()`, but only while the user's LightOS haptics preference
-  (`LocalHapticsEnabled`) is on. Off by default because sound is the main feedback on Light.
+- **Playback, on the ring stream (decision 2, revised):** the **ringer volume** governs every clock
+  sound. Each sound is a static `AudioTrack` of the tool's own (`android.media`, no Context needed),
+  built with `AudioAttributes` usage **`USAGE_NOTIFICATION_RINGTONE`** (content type sonification),
+  the usage Android maps to `STREAM_RING`. Not `USAGE_NOTIFICATION`: that maps to
+  `STREAM_NOTIFICATION`, which Android may set apart from the ringer. The PCM is written into each
+  track once, so a sound costs a stop, a rewind (`reloadStaticData`) and a `play()`, with
+  `PERFORMANCE_MODE_LOW_LATENCY` asked for.
+  - **Rotation kept, rebuilds gone:** two tracks take turns with the click, so a fast second tap
+    doesn't cut the first short; the warning and the flag have a track each (four in all), so no
+    track is ever rebuilt or rewritten between sounds. (With the SDK's voices, a third voice shared
+    the warning and flag and rebuilt its `AudioTrack` whenever the buffer length changed.) The
+    rotation is `RotatingClockSounds`, plain Kotlin and tested; `LightClockSounds` builds the tracks
+    on one background thread when the ViewModel is created, plays them on that same thread in order,
+    and releases them in `onCleared()`.
+  - **No audio focus is requested.** A clock tick is a short sonification, mixed over whatever else
+    plays, so music in another tool no longer pauses on every tap (the SDK voice's
+    `AUDIOFOCUS_GAIN_TRANSIENT` did that).
+  - **Ringer silent or vibrate:** Android mutes the ring stream, so the clock is silent, as it is
+    at ringer volume 0. Clock vibration still applies (it's its own setting).
+  - The sample rate still comes from the SDK: `audio.capabilities.sampleRate`.
+- **Vibration:** a **"Clock vibration"** setting, default **on** (decision 3, revised). Every
+  accepted tap calls `sealedActivity.vibrator.click()` while it's on and the user's LightOS haptics
+  preference (`LocalHapticsEnabled`) is on. On by default so a tap is still felt with the ringer
+  silent or on vibrate.
 - **Limits:**
-  1. Media volume 0, or focus denied (e.g. during a call): the click is silent and the tool can't
-     tell. With Clock vibration on (and LightOS haptics on), the tap is still felt.
-  2. Every click briefly takes **transient audio focus**, so background music ducks or pauses per
-     tap. That's an upstream SDK behaviour. Mention it in the README; don't work around it.
+  1. Ringer volume 0, silent or vibrate mode, or a track that failed to build: the click is silent
+     and the tool can't tell. With Clock vibration on (the default) and LightOS haptics on, the tap
+     is still felt.
+  2. Ringtone-usage audio is the ringer's: Do Not Disturb may mute it as it mutes calls, and Android
+     may play it on the speaker as well as on connected headphones, as it does a ringtone. Both are
+     the platform's policy; check them on the device.
 - **Settings:** a **"Clock"** row in `SettingsScreen` leading to a `ClockSettingsScreen` (like
   `BoardSettingsScreen`) with three toggles: **Clock sound** (default on), **Low-time warning**
-  (default on), **Clock vibration** (default off). Stored like `DataStoreNotificationsSettingStore`,
+  (default on), **Clock vibration** (default on). Stored like `DataStoreNotificationsSettingStore`,
   with absent keys reading as the defaults.
 
 ### 3.2 iOS
@@ -339,8 +359,8 @@ New, in `tool/src/main/kotlin/dev/neoneon/flamingo/`:
 |------|----------|
 | `GameClock.kt` | `TimeControl`, presets, `GameClock`, `ClockSnapshot`, `TapResult`, `ClockEvent`, formatting (`formatClock(ms)` → `"4:32"`, `"0:09.4"`, `"1:00:00"`) |
 | `ChessClockStore.kt` | `ChessClockStore` port, `DataStoreChessClockStore`, encode/decode like `HotSeatGame.kt` |
-| `ClockSounds.kt` | `ClockSounds` port (`tap()`, `lowTime()`, `flag()`); `LightClockSounds(audio: LightAudio)` with the voice pool; `synthesizeClick` / `synthesizeWarning` / `synthesizeFlag` as pure functions returning `ShortArray` |
-| `ClockSettings.kt` | `ClockSettings(sound, lowTimeWarning, vibration)` with defaults on/on/off, `ClockSettingsStore` port + DataStore adapter |
+| `ClockSounds.kt` | `ClockSounds` port (`tap()`, `lowTime()`, `flag()`); `LightClockSounds(audio: LightAudio)` with its ring-stream tracks, rotated by `RotatingClockSounds` (*revised:* first through the SDK's voice pool); `synthesizeClick` / `synthesizeWarning` / `synthesizeFlag` as pure functions returning `ShortArray` |
+| `ClockSettings.kt` | `ClockSettings(sound, lowTimeWarning, vibration)` with defaults on/on/on (*revised:* vibration was off), `ClockSettingsStore` port + DataStore adapter |
 | `ClockSettingsScreen.kt` | Settings → Clock: the three toggles, drawn like the Notifications toggle row |
 | `ChessClockController.kt` | *Added in implementation:* the screen's rules as plain Kotlin (panes, sounds, vibration gate, writes), so they're JVM tests; see `ChessClockViewModelTest` in 6 |
 | `ChessClockScreen.kt` | `ChessClockScreen` + `ChessClockViewModel` (`LightScreen`/`LightViewModel`), panes `Setup`, `Clock`, `Resume`, `ConfirmingReset`; pause on `onAppPause`/`willHide`; vibration via `vibrator.click()` gated on the setting and `LocalHapticsEnabled`; `@Preview`s for not started, running, low time, resume, flagged |
@@ -351,7 +371,7 @@ Changed:
 |------|--------|
 | `InfoScreen.kt` | A "Clock" row → `navigateTo { ChessClockScreen(it) }` |
 | `SettingsScreen.kt` | A "Clock" row → `ClockSettingsScreen` |
-| `CLAUDE.md`, `README.md` | New "Chess clock" section and rows in "The tool" table; the standalone-only scope; the transient-focus note; README screenshot in `docs/screenshots/` |
+| `CLAUDE.md`, `README.md` | New "Chess clock" section and rows in "The tool" table; the standalone-only scope; the ringer-volume note; README screenshot in `docs/screenshots/` |
 
 No change to `GamesListScreen`, the hot seat, or the remote game code. No change to
 `tool/lighttool.toml`: attached audio needs no capability, and `VIBRATE` is merged by the SDK.
@@ -400,10 +420,12 @@ Nothing in the hot seat code, the game view, or the iMessage extension changes.
   `0:10`, `59:59`, `1:00:00`).
 - `ChessClockStoreTest`: JSON round-trip, unreadable data → `null` and cleared (as `HotSeatGameTest`).
 - `ClockSettingsTest`: **defaults with nothing stored are sound on, low-time warning on, vibration
-  off**; each toggle round-trips.
+  on**; each toggle round-trips.
 - `ClockSoundsTest`: `synthesizeClick` / `synthesizeWarning` / `synthesizeFlag` lengths at 44.1/48 kHz,
   peak within `Short` range, envelope starts and ends at about 0 (no click artifacts), warning differs
-  from the click.
+  from the click. *Added with the ring stream:* the click alternates between its two tones, the
+  warning and the flag keep theirs, `release()` frees each tone once and silences the rest, and the
+  attributes are the ringtone usage (not media, not notification).
 - `ChessClockViewModelTest` (if the ViewModel can be built without Android, as with the hot seat;
   otherwise test through a plain `ChessClockController`; *implemented as* `ChessClockControllerTest`,
   since `viewModelScope` needs a main dispatcher and the tool has no coroutines-test dependency), with a recording `ClockSounds` and vibrator
@@ -411,17 +433,20 @@ Nothing in the hot seat code, the game view, or the iMessage extension changes.
   - exactly one `tap()` per accepted tap, none for ignored taps, one `lowTime()` per side, one
     `flag()` at flag fall;
   - with Clock sound off, no sounds at all; with Low-time warning off, no `lowTime()`;
-  - vibration only when Clock vibration is on **and** the LightOS haptics flag is on;
+  - vibration only when Clock vibration is on (the default) **and** the LightOS haptics flag is on;
   - **stop on background:** `onAppPause` / `willHide` while running pauses, persists, and the
     running side's time stops decreasing under the fake clock;
   - **resume screen:** a new ViewModel built over a store holding a running-then-stopped snapshot
     opens on the `Resume` pane with both times and the side to move; Continue runs that side;
     Reset (after confirming) returns to `Setup`. A not-started snapshot opens on `Setup`, a flagged
     one on the flagged display.
-- **On device (LPIII or emulator as system app, `docs/system_app`):** the click and the warning beep
-  are audible at normal media volume and silent at media volume 0. Latency feels immediate. Music in
-  another tool pauses and resumes. Vibration with Clock vibration on/off and the LightOS haptics
-  preference on/off. Screen stays on while running. **Power button while running: the clock stops;
+- **On device (LPIII or emulator as system app, `docs/system_app`):** the click, the warning beep and
+  the flag follow the **ringer volume**: audible at normal ringer volume, silent at ringer volume 0
+  and with the ringer on silent or vibrate (vibration still felt then), and unaffected by the media
+  volume. Latency feels immediate, also on the first tap after opening the clock. Music playing in
+  another tool keeps playing under the clicks, with no pause. Note what Do Not Disturb and connected
+  headphones do to the sounds. A fresh install vibrates on taps; vibration with Clock vibration
+  on/off and the LightOS haptics preference on/off. Screen stays on while running. **Power button while running: the clock stops;
   waking shows the resume screen with the same times. Switching tools: same. Kill the tool: it
   relaunches to the resume screen.** Confirm `onAppPause` fires on screen-off.
 
@@ -469,13 +494,18 @@ and new settings, so neither needs a feature flag.
 
 ## 8. Risks
 
-- **Light audio is fire-and-forget.** Media volume 0 or denied focus gives a silent tap with no
-  error. Clock vibration covers it only when the user turned it on and LightOS haptics are on.
-  Mitigation: README/Feedback note, and the on-device test list.
-- **Transient focus per tap** interrupts music on the Light. It's upstream SDK behaviour; we can only
-  document it.
-- **Tap latency on Light.** `LightAudioVoice.play` does a blocking `AudioTrack.write`, so call it off
-  the main thread (`Dispatchers.Default`) and keep the PCM tiny. Measure on the device.
+- **Light audio is fire-and-forget.** Ringer volume 0, silent or vibrate mode, or a track that failed
+  to build gives a silent tap with no error. Clock vibration (on by default) covers it while LightOS
+  haptics are on. Mitigation: README note, and the on-device test list.
+- **The ring stream is LightOS's to route.** That `USAGE_NOTIFICATION_RINGTONE` follows the ringer
+  volume is Android's mapping; LightOS could in principle remap it, and Do Not Disturb or headphones
+  may treat it as a ringtone (muted, or on the speaker too). Verify on the device.
+- **Bypassing the SDK's audio.** The clock plays through `android.media.AudioTrack` directly, since
+  the SDK has no ringer-governed usage. It passes the plugin's source checks and `:lint-rules`;
+  if Light later restricts direct `AudioTrack` use, the fallback is `LightAudioUsage.Alarm` or a
+  ringer usage added to the SDK.
+- **Tap latency on Light.** The PCM is written into each track once, so a tap is a rewind and a
+  `play()`, run off the main thread on one background thread. Measure on the device.
 - **Screen-on on LightOS** may not be honoured or may be against Light's guidelines
   (`TOOL_GUIDELINES.md`). Without it the screen times out mid-game, which (by design) stops the clock
   and shows the resume screen: annoying, but never unfair. Verify early.
@@ -495,9 +525,10 @@ and new settings, so neither needs a feature flag.
 
 1. **Sound setting:** a "Clock sound" on/off setting on both platforms, default on.
 2. **Silent / muted phones:** on iOS the clock sounds respect the Silent switch; the haptic still
-   plays when silent. On Light the sounds follow media volume.
-3. **Light vibration:** a separate "Clock vibration" setting on Light, default off. When on, it
-   vibrates on every tap and still honours the LightOS haptics setting. iOS haptics are unchanged:
+   plays when silent. On Light the sounds follow the **ringer volume** (revised; first media
+   volume), so they're silent with the ringer on silent or vibrate.
+3. **Light vibration:** a separate "Clock vibration" setting on Light, default **on** (revised;
+   first off). It vibrates on every tap and still honours the LightOS haptics setting. iOS haptics are unchanged:
    an impact on every tap, a stronger pattern at flag fall.
 4. **Time controls:** presets 1+0, 3+0, 3+2, 5+0, 5+3, 10+0, 10+5, 15+10, 30+0. No custom times or
    delay modes in v1 (maybe later).
