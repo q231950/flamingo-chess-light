@@ -32,6 +32,26 @@ Tap **LOCAL** for two players on one phone — no connection needed. After every
 fades and turns around to face the other player. Moved the wrong piece? Take it back. Done?
 Reset the board and play again.
 
+## A clock for the board on the table
+
+Playing on a real board? **Flamingo Chess → Clock** turns the phone into a chess clock. Pick a
+time control — 1+0, 3+0, 3+2, 5+0, 5+3, 10+0, 10+5, 15+10 or 30+0, the second number being the
+seconds added after each move — and lay the phone beside the board. Each player has half of the
+screen, the far half upside down so it reads the right way for them. As on a real clock, Black
+taps first to start White's time; after that you tap your own half to end your turn. The half
+whose time is running is shown in reverse.
+
+Every tap clicks, a beep sounds when a player is down to 10 seconds, and when a player's time
+runs out their half says **TIME** — the clock doesn't know the position, so the result is yours to
+call. The sounds follow the media volume, and they briefly pause music playing in another tool.
+Turn them off, turn the low-time beep off, or have each tap vibrate, under **Flamingo Chess →
+Settings → Clock**.
+
+The clock only runs while it's in front of you: if the phone goes to sleep or you leave Flamingo
+Chess, it stops, and when you come back it shows both times and whose turn it is, with
+**CONTINUE** to carry on. The screen stays on while the clock runs. The clock never goes online
+and has nothing to do with the games you play in the app.
+
 ## Everything a game needs
 
 - **Offer a draw**, accept or decline one, or **resign** — from the game actions behind the
@@ -76,7 +96,7 @@ iPhone, and you enter their code under **REMOTE → Join by code**.
 - Remote moves, draw offers and resignations are stored on the Flamingo Chess server so both of
   you can see the game. Games and their moves are publicly accessible, and so is your display
   name — don't make it your real name.
-- Local games never leave your phone.
+- Local games and the clock never leave your phone.
 - Your name is tied to your phone. A new phone starts fresh, with a new name.
 
 The full Terms of Service and Privacy Policy are under **Flamingo Chess**, the ellipsis on the

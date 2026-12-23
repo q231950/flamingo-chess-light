@@ -3,7 +3,8 @@
 The owner's request: *"a chess clock feature for both light phone and iOS. The clock should make a
 sound when tapping and on iOS there should be haptic feedback."*
 
-This is a plan only. Nothing here is implemented yet. It covers the Light Phone tool (this repo,
+Phase 1 (the Light Phone) is implemented on `feature/chess-clock`; where it had to differ from the
+first draft of this plan, the plan below says so ("Implemented as"). It covers the Light Phone tool (this repo,
 `:tool`) and the iOS companion app (`q231950/flamingo`). The server (`q231950/neoneon`) does not
 change at all.
 
@@ -135,8 +136,8 @@ result.
 
 - **Light Phone:** black and white only. The running half is **inverted** (ink background, paper
   digits) and the idle half is plain. That reads at a glance and needs no color. Digits are large and
-  tabular (`m:ss`, `h:mm:ss` at 60 min or more). Check whether `LightFont`/`LightText` offer tabular
-  figures, or the digits will jitter. Top bar: back, title "Clock", second line the preset ("10 + 5").
+  tabular (`m:ss`, `h:mm:ss` at 60 min or more). `LightText(monospace = true)` sets the `tnum`
+  font feature, which gives tabular figures. Top bar: back, title "Clock", second line the preset ("10 + 5").
 - **iOS:** the same layout in SwiftUI, with `.monospacedDigit()`. The running half takes the theme's
   tint (`Theme.appTint`) and the idle one is muted. The display updates through
   `TimelineView(.periodic(from:by:))`: 0.1 s under 10 s, otherwise 0.25 s. Accessibility: each half is
@@ -189,7 +190,10 @@ result.
   also pre-generated.
 - **Flag sound:** three 150 ms beeps at about 880 Hz with 100 ms gaps, also pre-generated.
 - **Playback:** a pool of **2 `LightAudioVoice`s** (`LightAudioUsage.Music`, so **media volume**
-  governs every clock sound), rotated, so a fast second tap doesn't cut the first one short. The pool
+  governs every clock sound), rotated, so a fast second tap doesn't cut the first one short.
+  *Implemented as:* 2 rotating voices for the click plus a third for the warning and flag sounds,
+  because a voice rebuilds its `AudioTrack` whenever the buffer length changes, and that rebuild
+  shouldn't land on the next tap. The pool
   is created in the ViewModel from `DefaultLightAudio(sealedActivity)` and released in
   `onCleared()`, as the SDK README prescribes.
 - **Vibration:** a **"Clock vibration"** setting, default **off**. When on, every accepted tap calls
@@ -271,11 +275,27 @@ GameClock(control, timeSource: () -> Long /* monotonic ms */)
 - A tap that arrives after the flag has (unseen) fallen returns `Flagged`, not `Accepted`. Time ran
   out before the tap.
 
+**Details settled in phase 1** (Kotlin `GameClockTest`; iOS should match them):
+
+- Sides are `ClockSide.White` / `ClockSide.Black` (`opponent`), serialized `"white"` / `"black"`.
+- The starting tap is not a move: it adds no increment and doesn't count in `taps`. Only a tap
+  that ends the running side's turn counts and gets the increment.
+- Taps while paused or flagged are `Ignored`. After a flag, `tick()` reports nothing more.
+- `pause()` that finds the running side at 0 flags it instead (no `Paused` with 0 left).
+- `reset(control = current)` keeps `bottomSide`; `swapSides()` works only before the start.
+- `restore` of a snapshot that doesn't hold together (running/paused without `toMove`, flagged
+  without `flagged`) comes back `NotStarted` with the snapshot's control.
+- `formatClock` rounds **down** (`599_999` → `9:59`, `10_999` → `0:10`, `9_999` → `0:09.9`,
+  `0` → `0:00.0`), uses ASCII digits whatever the locale, and switches to tenths strictly below
+  10 s.
+- Preset labels read `"10 + 5"` (minutes, then increment seconds).
+
 ### 4.3 Monotonic time, stopping and screen-on
 
 - **Light:** `SystemClock.elapsedRealtime()` as the time source while running. While a side runs,
-  the screen asks to stay on (`LocalView.current.keepScreenOn = true` from the clock composable;
-  verify LightOS honours it). **`onAppPause` and `willHide` call `pause()`** and persist; that covers
+  the screen asks to stay on (verify LightOS honours it). *Implemented as* Compose's
+  `Modifier.keepScreenOn()` on the clock pane while a side runs: `LocalView.current` is a
+  `:lint-rules` error (`LightSdkLocalView`) in tools. **`onAppPause` and `willHide` call `pause()`** and persist; that covers
   sleep (power button), leaving the tool, and navigating back. Verify on device that `onAppPause`
   fires on screen-off.
 - **iOS:** `ContinuousClock` in the adapter that feeds `timeSource`.
@@ -322,6 +342,7 @@ New, in `tool/src/main/kotlin/dev/neoneon/flamingo/`:
 | `ClockSounds.kt` | `ClockSounds` port (`tap()`, `lowTime()`, `flag()`); `LightClockSounds(audio: LightAudio)` with the voice pool; `synthesizeClick` / `synthesizeWarning` / `synthesizeFlag` as pure functions returning `ShortArray` |
 | `ClockSettings.kt` | `ClockSettings(sound, lowTimeWarning, vibration)` with defaults on/on/off, `ClockSettingsStore` port + DataStore adapter |
 | `ClockSettingsScreen.kt` | Settings → Clock: the three toggles, drawn like the Notifications toggle row |
+| `ChessClockController.kt` | *Added in implementation:* the screen's rules as plain Kotlin (panes, sounds, vibration gate, writes), so they're JVM tests; see `ChessClockViewModelTest` in 6 |
 | `ChessClockScreen.kt` | `ChessClockScreen` + `ChessClockViewModel` (`LightScreen`/`LightViewModel`), panes `Setup`, `Clock`, `Resume`, `ConfirmingReset`; pause on `onAppPause`/`willHide`; vibration via `vibrator.click()` gated on the setting and `LocalHapticsEnabled`; `@Preview`s for not started, running, low time, resume, flagged |
 
 Changed:
@@ -384,7 +405,8 @@ Nothing in the hot seat code, the game view, or the iMessage extension changes.
   peak within `Short` range, envelope starts and ends at about 0 (no click artifacts), warning differs
   from the click.
 - `ChessClockViewModelTest` (if the ViewModel can be built without Android, as with the hot seat;
-  otherwise test through a plain `ChessClockController`), with a recording `ClockSounds` and vibrator
+  otherwise test through a plain `ChessClockController`; *implemented as* `ChessClockControllerTest`,
+  since `viewModelScope` needs a main dispatcher and the tool has no coroutines-test dependency), with a recording `ClockSounds` and vibrator
   fake:
   - exactly one `tap()` per accepted tap, none for ignored taps, one `lowTime()` per side, one
     `flag()` at flag fall;
