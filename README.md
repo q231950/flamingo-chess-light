@@ -63,7 +63,7 @@ and has nothing to do with the games you play in the app.
   your opponent's, or none (**Flamingo Chess → Settings → Board**).
 - You play under a name like `blueberry764`, so a game reads "blueberry764 vs orange489". Change
   yours under **Flamingo Chess → Settings → Account**.
-- Feedback, suggestions or questions? **Flamingo Chess → Feedback** shows the address to email: flamingo@neoneon.dev (plain text; the Light Phone has no mail link support).
+- Feedback, suggestions or questions? **Flamingo Chess → Feedback** shows the address to email: flamingo@neoneon.dev (plain text; the Light Phone has no mail link support). It also invites a tip if Flamingo Chess sparks joy or solves a problem for you: the Ko-fi link (flamingochess) is on the Flamingo Chess page in the Light Phone tools library, and anything helps cover the server costs.
 
 ## Keep the games worth keeping
 

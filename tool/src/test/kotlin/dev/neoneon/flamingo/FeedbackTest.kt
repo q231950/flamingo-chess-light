@@ -5,7 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** The Feedback screen shows the email address as plain text and describes the app. */
+/** The Feedback screen shows the email address and the tip pointer as plain text and describes the app. */
 class FeedbackTest {
 
     @Test
@@ -36,5 +36,29 @@ class FeedbackTest {
         assertTrue("Flamingo Chess" in Feedback.DESCRIPTION)
         assertTrue("remotely" in Feedback.DESCRIPTION)
         assertFalse("online" in Feedback.DESCRIPTION.lowercase())
+    }
+
+    @Test
+    fun encouragesATipWhenTheToolSparksJoyOrSolvesAProblem() {
+        assertTrue("tip" in Feedback.TIP)
+        assertTrue("sparks joy" in Feedback.TIP)
+        assertTrue("solves a problem" in Feedback.TIP)
+        assertTrue("server costs" in Feedback.TIP)
+    }
+
+    @Test
+    fun tipPointsToKoFiOnTheToolsLibraryPage() {
+        assertTrue("Ko-fi" in Feedback.TIP)
+        assertTrue("flamingochess" in Feedback.TIP)
+        assertTrue("Light Phone tools library" in Feedback.TIP)
+    }
+
+    @Test
+    fun tipIsPlainTextWithoutALink() {
+        val tip = Feedback.TIP.lowercase()
+        assertFalse("http" in tip)
+        assertFalse("://" in tip)
+        assertFalse("mailto" in tip)
+        assertFalse("ko-fi.com" in tip)
     }
 }
