@@ -35,7 +35,7 @@ object Feedback {
     const val INVITATION =
         "Feedback, suggestions or questions about Flamingo Chess? Send us an email at $ADDRESS."
     const val TIP =
-        "If Flamingo Chess sparks joy or solves a problem for you, please consider leaving a tip. " +
+        "If Flamingo Chess sparks joy or solves a problem for you, I'd be more than happy if you consider leaving a tip. " +
             "Anything helps cover the server costs. You'll find the Ko-fi link (flamingochess) on " +
             "the Flamingo Chess page in the Light Phone tools library."
     const val THANKS = "Thanks for reaching out."
