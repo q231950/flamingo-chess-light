@@ -34,10 +34,14 @@ object Feedback {
             "friend, or send an invite code and play a game across any distance."
     const val INVITATION =
         "Feedback, suggestions or questions about Flamingo Chess? Send us an email at $ADDRESS."
+    const val TIP =
+        "If Flamingo Chess sparks joy or solves a problem for you, please consider leaving a tip. " +
+            "Anything helps cover the server costs. You'll find the Ko-fi link (flamingochess) on " +
+            "the Flamingo Chess page in the Light Phone tools library."
     const val THANKS = "Thanks for reaching out."
 }
 
-/** Reached from Flamingo Chess → Feedback: a short word about Flamingo Chess and the address to email its makers (plain text, not tappable). */
+/** Reached from Flamingo Chess → Feedback: a short word about Flamingo Chess, the address to email its makers and where to find the tip link (plain text, not tappable). */
 class FeedbackScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(sealedActivity) {
 
     @Composable
@@ -87,6 +91,11 @@ class FeedbackScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Un
                     )
                     LightText(
                         text = Feedback.INVITATION,
+                        variant = LightTextVariant.Copy,
+                        modifier = Modifier.padding(vertical = 0.5f.gridUnitsAsDp()),
+                    )
+                    LightText(
+                        text = Feedback.TIP,
                         variant = LightTextVariant.Copy,
                         modifier = Modifier.padding(vertical = 0.5f.gridUnitsAsDp()),
                     )
