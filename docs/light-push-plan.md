@@ -126,7 +126,7 @@ the whole control: on/off is its only state.
 
 and, when the system has notifications off:
 
-> Notifications for #flamingo chess are turned off in the Settings app.
+> Notifications for Flamingo Chess are turned off in the Settings app.
 
 The logic is the same, so the Light text reuses the first sentence and adds the Light-specific
 point that the notification is silent. Shown under the toggle in `LightTextVariant.Detail`,
@@ -143,8 +143,8 @@ in. When the toggle was turned on but the permission was refused (2c):
 
 > Notifications for Flamingo Chess aren't allowed. Turn them on again to be asked.
 
-(iOS names "#flamingo chess" and points to the Settings app; on Light the tool is labelled
-"Flamingo Chess" and the question comes from LightOS's permission screen, not a settings app.)
+(iOS points to the Settings app; on Light the question comes from LightOS's permission screen,
+not a settings app.)
 
 ### 2c. Permission and registration: off by default, asked only when turned on
 
