@@ -36,7 +36,7 @@ enum class LegalDoc(
         eyebrow = "TERMS OF SERVICE",
         headline = "A fair game needs clear rules.",
         bullets = listOf(
-            "When you play flamingo chess, each move/draw offer/resign action you submit is sent to and stored on our servers. This allows you to later see the games you've played.",
+            "When you play Flamingo Chess, each move/draw offer/resign action you submit is sent to and stored on our servers. This allows you to later see the games you've played.",
             "Games and their moves are publicly accessible.",
             "Your profile name is public: your opponent sees it, and it appears on every game you play.",
             "Text you enter that other players can see — for example your profile name — must not contain your real name or other personal details, impersonate anyone, carry offensive, obscene or hateful language or advertising, or use names and trademarks that aren't yours. We may reset or remove anything that breaks these rules.",
