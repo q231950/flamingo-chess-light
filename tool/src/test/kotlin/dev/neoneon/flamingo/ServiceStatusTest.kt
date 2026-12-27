@@ -23,7 +23,7 @@ class ServiceStatusTest {
           "schema": 1,
           "status": "readOnly",
           "message": {
-            "title": "#flamingo chess is resting",
+            "title": "Flamingo Chess is resting",
             "body": "New games are paused for a while. Your games are safe.",
             "actionLabel": "What's going on?",
             "actionURL": "https://neoneon.dev/flamingo/support"
@@ -76,7 +76,7 @@ class ServiceStatusTest {
         assertEquals(true, status.features.liveSocket)
         assertEquals(false, status.features.newGames)
         assertEquals(false, status.features.invites)
-        assertEquals("#flamingo chess is resting", status.message.title)
+        assertEquals("Flamingo Chess is resting", status.message.title)
         assertEquals("What's going on?", status.message.actionLabel)
         assertEquals("https://neoneon.dev/flamingo/support", status.message.actionUrl)
     }
@@ -95,7 +95,7 @@ class ServiceStatusTest {
                 ServiceStatus.Features(liveSocket = false, newGames = false, invites = false),
                 status.features,
             )
-            assertEquals("#flamingo chess is being updated", status.message.title)
+            assertEquals("Flamingo Chess is being updated", status.message.title)
             assertEquals(ServiceStatus.MAINTENANCE_MESSAGE, status.message)
             assertEquals(30, status.pollSecondsFloor)
             assertEquals(60, status.recheckAfterSeconds)

@@ -4,7 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * What `#flamingo chess` is allowed to do right now, and what to tell the player about it.
+ * What Flamingo Chess is allowed to do right now, and what to tell the player about it.
  *
  * The backend runs on a single machine paid for personally, so success is a failure mode: if the
  * game finds an audience faster than the budget allows, load has to come off somewhere. This is
@@ -104,13 +104,13 @@ data class ServiceStatus(
          * so it says nothing specific about what is wrong.
          */
         val BUNDLED_MESSAGE = Message(
-            title = "#flamingo chess is resting",
+            title = "Flamingo Chess is resting",
             body = "The service is busy right now. Your games are safe — try again a little later.",
         )
 
         /** Used for [Reason.MAINTENANCE] when the document gave no wording of its own. */
         val MAINTENANCE_MESSAGE = Message(
-            title = "#flamingo chess is being updated",
+            title = "Flamingo Chess is being updated",
             body = "We're doing some maintenance right now. Your games are safe — have a look again in a few minutes.",
         )
 
@@ -272,7 +272,7 @@ data class ServiceStatusDocument(
          */
         val UPDATE_REQUIRED_MESSAGE = ServiceStatus.Message(
             title = "Time for an update",
-            body = "This version of #flamingo chess can no longer connect. Updating puts you back in your games.",
+            body = "This version of Flamingo Chess can no longer connect. Updating puts you back in your games.",
         )
     }
 }

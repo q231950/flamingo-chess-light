@@ -6,7 +6,7 @@ is in the one module we own:
 
 | Module | Ours? | Contents |
 |--------|-------|----------|
-| `:tool` | yes | The `#flamingo chess` Light Phone III tool, package `dev.neoneon.flamingo`, plus the chess engine in `dev.neoneon.chesskit` (board, legality, FEN/SAN/LAN/PGN parsers — see `docs/chesskit.md`) |
+| `:tool` | yes | The Flamingo Chess Light Phone III tool, package `dev.neoneon.flamingo`, plus the chess engine in `dev.neoneon.chesskit` (board, legality, FEN/SAN/LAN/PGN parsers — see `docs/chesskit.md`) |
 | `:sdk:*`, `:plugin`, `:lint-rules`, `:builder` | no | Upstream scaffolding; keep byte-identical to `light/main` |
 
 Users see the tool as `Flamingo Chess` — its launcher `label` in `tool/lighttool.toml`, renamed
@@ -18,7 +18,7 @@ value upstream's plugin accepts) makes the generated manifest set
 `android:screenOrientation="portrait"` on the activity, so the screen never rotates. That is
 unrelated to the board-turning `orientation` in `HotSeatGameModel` (see Hot seat below).
 
-`#flamingo chess` spans three repositories, and a change to the wire contract is a
+Flamingo Chess spans three repositories, and a change to the wire contract is a
 three-repo change:
 
 | Repo | What lives there |
