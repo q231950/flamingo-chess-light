@@ -17,14 +17,21 @@ import kotlinx.serialization.json.Json
  *
  * [title] and [body] are ready-made English copy ("blueberry764" / "played Nf3"); route on
  * [gameID] and [kind], never on the text.
+ *
+ * Decoding is deliberately loose about [kind]: any string decodes, and whether the push becomes a
+ * notification is decided afterwards ([shouldPost]), so a kind the server adds later is dropped
+ * quietly instead of failing the decode or being shown generically.
  */
 @Serializable
 data class FlamingoPush(
     /** Upper-case UUID: compare with [sameGame], as this client may hold the id lowercase. */
     val gameID: String,
-    /** The recorded row's moveNumber — the socket frame's `n` for the same event. */
+    /**
+     * The recorded row's moveNumber — the socket frame's `n` for the same event. Events that are
+     * not moves (rematch pushes) send `0`; it is never read as a move here.
+     */
     val n: Int,
-    /** `move | offerDraw | acceptDraw | declineDraw | resign`, the socket `intent` names. */
+    /** See [FlamingoPushKind]; any other value decodes but is never posted. */
     val kind: String,
     val title: String,
     val body: String,
@@ -48,11 +55,41 @@ internal fun decodeFlamingoPush(data: ByteArray): FlamingoPush? {
     return push.takeIf { it.gameID.isNotBlank() }
 }
 
-/** The notification's title: the opponent's name, or a stand-in if the server sent none. */
+/**
+ * The push kinds this build posts a notification for: the five socket `intent` names. The server
+ * adds kinds over time (see `neoneon/docs/flamingo-api.md`, "Route on `kind`, and ignore a `kind`
+ * you don't know"), some of them silent with an empty title and body, so anything not listed here
+ * is ignored rather than shown with stand-in copy.
+ */
+internal object FlamingoPushKind {
+    const val MOVE = "move"
+    const val OFFER_DRAW = "offerDraw"
+    const val ACCEPT_DRAW = "acceptDraw"
+    const val DECLINE_DRAW = "declineDraw"
+    const val RESIGN = "resign"
+
+    val NOTIFYING: Set<String> = setOf(MOVE, OFFER_DRAW, ACCEPT_DRAW, DECLINE_DRAW, RESIGN)
+}
+
+/** Whether this build knows [FlamingoPush.kind] well enough to show it. Exact, case-sensitive. */
+internal val FlamingoPush.isKnownKind: Boolean
+    get() = kind in FlamingoPushKind.NOTIFYING
+
+/** Whether there is anything to show: a push with both title and body blank never notifies. */
+internal val FlamingoPush.hasCopy: Boolean
+    get() = title.isNotBlank() || body.isNotBlank()
+
+/**
+ * The notification's title: the opponent's name, or a stand-in if the server sent none. Only
+ * reached for a known kind with some copy ([shouldPost]).
+ */
 internal val FlamingoPush.notificationTitle: String
     get() = title.ifBlank { "Your opponent" }
 
-/** The notification's text: what the opponent did, or a stand-in if the server sent none. */
+/**
+ * The notification's text: what the opponent did, or a stand-in if the server sent none. Only
+ * reached for a known kind with some copy ([shouldPost]).
+ */
 internal val FlamingoPush.notificationText: String
     get() = body.ifBlank { "made a move" }
 
@@ -64,18 +101,19 @@ internal fun sameGame(a: String?, b: String?): Boolean =
  * Whether [push] should become a notification, given the game currently on screen.
  *
  * A game that is open has its socket connected, so the move is already on the board; a
- * notification would only repeat it. Every other case notifies — any kind of event, like iOS.
+ * notification would only repeat it. Every other case notifies, like iOS.
  */
 internal fun shouldNotify(push: FlamingoPush, openGameId: String?): Boolean =
     !sameGame(push.gameID, openGameId)
 
 /**
- * [shouldNotify], and only while the player has notifications on. A push can still arrive after
- * they turned them off — one already on its way, or one the server sent because unregistering
- * failed and waits for the next launch — and it is dropped.
+ * [shouldNotify], for a kind this build knows ([isKnownKind]) with something to show ([hasCopy]),
+ * and only while the player has notifications on. A push can still arrive after they turned them
+ * off — one already on its way, or one the server sent because unregistering failed and waits for
+ * the next launch — and it is dropped.
  */
 internal fun shouldPost(push: FlamingoPush, openGameId: String?, notificationsEnabled: Boolean): Boolean =
-    notificationsEnabled && shouldNotify(push, openGameId)
+    notificationsEnabled && push.isKnownKind && push.hasCopy && shouldNotify(push, openGameId)
 
 /**
  * The remote game on screen right now, if any: set while a [GameView] is showing with the tool in

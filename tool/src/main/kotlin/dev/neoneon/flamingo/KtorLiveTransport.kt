@@ -31,7 +31,10 @@ private const val SOCKET_BASE = "wss://neoneon.dev/flamingo"
  * serializes outbound [LiveAction]s to JSON, and emits decoded inbound events.
  * The socket carries live actions only — catch-up after a disconnect is the
  * consumer's job (an HTTP re-sync), which is why an unexpected close surfaces as
- * [LiveEvent.NeedsResync].
+ * [LiveEvent.NeedsResync]. Inbound frames are sorted by [classifyLiveFrame]: an
+ * `error` frame or an unreadable one also asks for a re-sync, while a well-formed
+ * frame with an intent this build doesn't know is logged and ignored, and the
+ * connection stays open.
  *
  * Uses its own dedicated [HttpClient] so the live transport stays fully
  * independent of the HTTP [FlamingoApi].
@@ -103,13 +106,14 @@ class KtorLiveTransport(
     }
 
     private suspend fun dispatch(text: String) {
-        val action = runCatching { json.decodeFromString<LiveAction>(text) }.getOrNull()
-        if (action != null && action.intent in LiveAction.KNOWN_INTENTS) {
-            _events.emit(LiveEvent.Action(action))
-        } else {
+        when (val frame = classifyLiveFrame(text)) {
+            is LiveFrame.Action -> _events.emit(LiveEvent.Action(frame.action))
             // An "error" frame (divergence / fen_mismatch / server_error) or any
             // unparseable frame — re-sync from the server's canonical state.
-            _events.emit(LiveEvent.NeedsResync)
+            LiveFrame.Resync -> _events.emit(LiveEvent.NeedsResync)
+            // A newer server's outbound frame this build doesn't know: not an error, and
+            // the connection stays open.
+            is LiveFrame.Ignored -> Log.d(TAG, "ignoring a frame with unknown intent ${frame.intent}")
         }
     }
 }

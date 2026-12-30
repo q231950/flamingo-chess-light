@@ -303,9 +303,14 @@ customised, why silence is the client's business) are in `docs/light-push-plan.m
   `shouldPost` drops everything while the setting is off (a push in flight, or one sent because
   an unregister failed) and, via `shouldNotify`, the game on screen (`OpenGame`, set by
   `GameViewViewModel` while shown and foregrounded — the socket already showed the move); else
-  `LightNotifications.post`, a plain notification, not an alert: nothing wakes the screen. Every
-  kind notifies, as on iOS. UnifiedPush has no notification/data split, so how loud it is is the
-  SDK channel's business, not the server's (plan, section 4).
+  `LightNotifications.post`, a plain notification, not an alert: nothing wakes the screen. Each of
+  the five known kinds (`FlamingoPushKind.NOTIFYING`: move and the four game actions) notifies, as
+  on iOS. **A `kind` this build doesn't know is dropped**, and so is any push whose title and body
+  are both blank: the server adds kinds (see `flamingo-api.md`, "Route on `kind`"), some silent
+  with empty copy, and stand-in text would turn those into "Your opponent made a move". Decoding
+  stays loose — any `kind` string decodes — so the drop is a decision, not a decode failure.
+  UnifiedPush has no notification/data split, so how loud it is is the SDK channel's business, not
+  the server's (plan, section 4).
 - **The entry point has no context of its own.** The SDK gives one only to screens and jobs, so
   `GamesListScreen` (the initial screen) lends its `lightContext` to `ToolContext`. In a process
   LightOS started just to deliver a push, no screen has run, and the push can only be logged —
@@ -332,6 +337,13 @@ path and never repeated in the frame. `lan` is present only for moves; `fen` and
 travel on every frame — draw/resign included — so the live path writes the same server
 history as the HTTP one. For a draw/resign frame, `fen` is the current position and `n` is
 the half-move the actor would have played next.
+
+Inbound frames go through `classifyLiveFrame` (`LiveTransport.kt`, pinned by `LiveFrameTest`):
+a known intent is applied; the server's `{ "intent": "error", "code": … }` frame, a known intent
+that doesn't decode, or anything that isn't a JSON object with a string `intent` makes the screen
+re-sync over HTTP; **any other intent is logged and ignored**, with the connection left open. The
+server adds outbound intents (its contract: "Clients must ignore a frame whose `intent` they don't
+know"), and treating them as errors would reload and reconnect the game on every one.
 
 ## Gotchas
 

@@ -2,6 +2,10 @@ package dev.neoneon.flamingo
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Minimal live-wire action exchanged over the WebSocket transport.
@@ -36,6 +40,57 @@ data class LiveAction(
         val KNOWN_INTENTS = setOf(
             INTENT_MOVE, INTENT_OFFER_DRAW, INTENT_ACCEPT_DRAW, INTENT_DECLINE_DRAW, INTENT_RESIGN,
         )
+    }
+}
+
+/** What an inbound socket frame means to the client — see [classifyLiveFrame]. */
+internal sealed interface LiveFrame {
+    /** One of [LiveAction.KNOWN_INTENTS], decoded: apply it. */
+    data class Action(val action: LiveAction) : LiveFrame
+
+    /** An `error` frame, or one that can't be read: re-sync over HTTP. */
+    data object Resync : LiveFrame
+
+    /**
+     * A well-formed frame whose `intent` this build doesn't know. The server adds outbound
+     * intents over time, so it is ignored — not an error, and the connection stays open.
+     */
+    data class Ignored(val intent: String) : LiveFrame
+}
+
+/** The server's rejection frame: `{ "intent": "error", "code": "divergence" | … }`. */
+internal const val INTENT_ERROR = "error"
+
+private val liveFrameJson = Json { ignoreUnknownKeys = true }
+
+/**
+ * Sorts an inbound text frame, per `neoneon/docs/flamingo-api.md` ("Live socket"):
+ *
+ * - a JSON object whose `intent` is one of [LiveAction.KNOWN_INTENTS] and which decodes as a
+ *   [LiveAction] → [LiveFrame.Action];
+ * - the `error` intent (divergence, fen_mismatch, server_error), a known intent that doesn't
+ *   decode, or anything that isn't a JSON object with a string `intent` → [LiveFrame.Resync];
+ * - any other string `intent` → [LiveFrame.Ignored]. "Clients must ignore a frame whose `intent`
+ *   they don't know — not treat it as an error, not drop the connection."
+ */
+internal fun classifyLiveFrame(text: String): LiveFrame {
+    val obj = try {
+        liveFrameJson.parseToJsonElement(text) as? JsonObject
+    } catch (_: SerializationException) {
+        null
+    } ?: return LiveFrame.Resync
+    val intent = (obj["intent"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        ?: return LiveFrame.Resync
+    return when (intent) {
+        INTENT_ERROR -> LiveFrame.Resync
+        in LiveAction.KNOWN_INTENTS -> try {
+            LiveFrame.Action(liveFrameJson.decodeFromJsonElement(LiveAction.serializer(), obj))
+        } catch (_: SerializationException) {
+            LiveFrame.Resync
+        } catch (_: IllegalArgumentException) {
+            LiveFrame.Resync
+        }
+        else -> LiveFrame.Ignored(intent)
     }
 }
 
