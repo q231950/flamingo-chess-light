@@ -4,6 +4,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -87,13 +88,63 @@ class FlamingoPushTest {
     }
 
     @Test
-    fun fallsBackWhenTheCopyIsBlank() {
-        val blank = FlamingoPush(gameID = gameId, n = 1, kind = "move", title = "", body = " ")
+    fun fallsBackWhenOneHalfOfTheCopyIsBlank() {
+        val noTitle = FlamingoPush(gameID = gameId, n = 1, kind = "move", title = " ", body = "played Nf3")
+        val noBody = FlamingoPush(gameID = gameId, n = 1, kind = "move", title = "blueberry764", body = "")
 
-        assertEquals("Your opponent", blank.notificationTitle)
-        assertEquals("made a move", blank.notificationText)
+        assertEquals("Your opponent", noTitle.notificationTitle)
+        assertEquals("played Nf3", noTitle.notificationText)
+        assertEquals("blueberry764", noBody.notificationTitle)
+        assertEquals("made a move", noBody.notificationText)
         assertEquals("blueberry764", push().notificationTitle)
         assertEquals("played Nf3", push().notificationText)
+        assertTrue(shouldPost(noTitle, openGameId = null, notificationsEnabled = true))
+        assertTrue(shouldPost(noBody, openGameId = null, notificationsEnabled = true))
+    }
+
+    @Test
+    fun neverPostsAPushWithNothingToShow() {
+        // Both blank: stand-in copy would read "Your opponent made a move" for something that
+        // was never a move.
+        listOf("move", "offerDraw", "acceptDraw", "declineDraw", "resign").forEach { kind ->
+            val blank = FlamingoPush(gameID = gameId, n = 1, kind = kind, title = "", body = " ")
+            assertFalse(blank.hasCopy)
+            assertFalse(shouldPost(blank, openGameId = null, notificationsEnabled = true), kind)
+        }
+    }
+
+    // MARK: Only kinds this build knows
+
+    @Test
+    fun knowsTheFiveSocketIntents() {
+        listOf("move", "offerDraw", "acceptDraw", "declineDraw", "resign").forEach { kind ->
+            assertTrue(push(kind = kind).isKnownKind, kind)
+        }
+    }
+
+    @Test
+    fun decodesAKindItDoesNotKnowButNeverPostsIt() {
+        // The server's silent withdrawal: `n` 0, empty title and body. Before this build ignored
+        // unknown kinds it showed "Your opponent made a move".
+        val withdrawn = """{"body":"","gameID":"$gameId","kind":"rematchWithdrawn","n":0,"title":""}"""
+        // A later kind with copy and extra keys: still not this build's to show.
+        val offer = """{"body":"wants a rematch — you'd play white","color":"white",""" +
+            """"expiresAt":"2026-12-30T14:30:00Z","gameID":"$gameId","kind":"rematchOffer","n":0,""" +
+            """"offeredByPlayerID":"AB98F326-AA39-4F83-8E15-EA8ECABBFC05","title":"blueberry764"}"""
+
+        listOf(withdrawn, offer).forEach { body ->
+            val decoded = decodeFlamingoPush(bytes(body))
+            assertNotNull(decoded, body)
+            assertFalse(decoded.isKnownKind, body)
+            assertFalse(shouldPost(decoded, openGameId = null, notificationsEnabled = true), body)
+        }
+    }
+
+    @Test
+    fun kindsAreMatchedExactly() {
+        listOf("Move", "MOVE", " move", "", "error").forEach { kind ->
+            assertFalse(shouldPost(push(kind = kind), openGameId = null, notificationsEnabled = true), kind)
+        }
     }
 
     // MARK: Skip if the game is open

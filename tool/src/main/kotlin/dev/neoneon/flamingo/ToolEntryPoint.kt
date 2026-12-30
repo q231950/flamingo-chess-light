@@ -79,7 +79,8 @@ object ToolEntryPoint : LightEntryPoint {
     /**
      * An opponent moved or acted: post a quiet notification, unless the player has notifications
      * off or that game is on screen, where the socket has already put the move on the board.
-     * Malformed pushes are logged and dropped.
+     * Malformed pushes are logged and dropped, and so are kinds this build doesn't know and pushes
+     * with nothing to show: the server adds kinds, some of them silent with an empty title and body.
      */
     override suspend fun onPushNotification(
         data: ByteArray,
@@ -87,6 +88,10 @@ object ToolEntryPoint : LightEntryPoint {
         val push = decodeFlamingoPush(data)
         if (push == null) {
             Log.w(TAG, "Ignoring a push that isn't a Flamingo event (${data.size} bytes)")
+            return
+        }
+        if (!push.isKnownKind || !push.hasCopy) {
+            Log.d(TAG, "Ignoring a ${push.kind} push for game ${push.gameID}: unknown kind, or nothing to show")
             return
         }
         val context = ToolContext.current
