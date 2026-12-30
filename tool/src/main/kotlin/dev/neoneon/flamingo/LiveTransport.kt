@@ -21,6 +21,9 @@ import kotlinx.serialization.json.JsonPrimitive
  * companion's `LiveAction(payload:)` does the same — its own KDoc claiming otherwise is
  * stale). For a draw/resign frame `fen` is the current position and `n` is the half-move
  * number the actor would have played next.
+ *
+ * The server also sends four rematch frames, `{ "intent": "rematchOffer", "player": "<uuid>",
+ * "rematch": RematchDTO }`, with no `lan`, `fen` or `n` — see [rematch].
  */
 @Serializable
 data class LiveAction(
@@ -29,6 +32,12 @@ data class LiveAction(
     val lan: String? = null,
     val fen: String? = null,
     val n: Int? = null,
+    /**
+     * The offer's whole state, on the four rematch frames only — server to client, sent to every
+     * connection on the game rematched, the actor's own included. Never sent by this client
+     * (rematches go through the signed routes); null, and so left out, on every frame it sends.
+     */
+    val rematch: Rematch? = null,
 ) {
     companion object {
         const val INTENT_MOVE = "move"
@@ -37,9 +46,19 @@ data class LiveAction(
         const val INTENT_DECLINE_DRAW = "declineDraw"
         const val INTENT_RESIGN = "resign"
 
+        // Outbound from the server only; `player` is whoever offered (accepted, for an accept).
+        const val INTENT_REMATCH_OFFER = "rematchOffer"
+        const val INTENT_REMATCH_ACCEPT = "rematchAccept"
+        const val INTENT_REMATCH_WITHDRAWN = "rematchWithdrawn"
+        const val INTENT_REMATCH_EXPIRED = "rematchExpired"
+
+        val REMATCH_INTENTS = setOf(
+            INTENT_REMATCH_OFFER, INTENT_REMATCH_ACCEPT, INTENT_REMATCH_WITHDRAWN, INTENT_REMATCH_EXPIRED,
+        )
+
         val KNOWN_INTENTS = setOf(
             INTENT_MOVE, INTENT_OFFER_DRAW, INTENT_ACCEPT_DRAW, INTENT_DECLINE_DRAW, INTENT_RESIGN,
-        )
+        ) + REMATCH_INTENTS
     }
 }
 

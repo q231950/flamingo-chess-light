@@ -120,6 +120,47 @@ class SignedRequestPayloadTest {
         )
     }
 
+    /**
+     * The three rematch routes are signed like delete: no body, so the hash of zero bytes, and the
+     * path as sent — the accept route's included.
+     */
+    @Test
+    fun theRematchRoutesSignAnEmptyBody() {
+        val gameId = "c0ffee00-0000-4000-8000-000000000001"
+        val routes = listOf(
+            "POST" to "/flamingo/games/$gameId/rematch",
+            "POST" to "/flamingo/games/$gameId/rematch/accept",
+            "DELETE" to "/flamingo/games/$gameId/rematch",
+        )
+
+        val payloads = routes.map { (method, path) ->
+            val payload = SignedRequestPayload.canonical(
+                method = method,
+                path = path,
+                playerId = playerIdLower,
+                timestamp = 1758240000L,
+                nonce = "11111111-2222-3333-4444-555555555555",
+                body = "",
+            )
+            assertEquals(
+                listOf(
+                    "flamingo-v1",
+                    method,
+                    path,
+                    playerIdUpper,
+                    "1758240000",
+                    "11111111-2222-3333-4444-555555555555",
+                    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                ).joinToString("\n"),
+                payload,
+            )
+            payload
+        }
+
+        // Offer and withdraw share a path; the method alone tells them apart.
+        assertEquals(3, payloads.toSet().size)
+    }
+
     @Test
     fun hashesAnEmptyBodyAsZeroBytes() {
         assertEquals(

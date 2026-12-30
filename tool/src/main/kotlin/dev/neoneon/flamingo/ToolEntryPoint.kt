@@ -77,8 +77,10 @@ object ToolEntryPoint : LightEntryPoint {
     }
 
     /**
-     * An opponent moved or acted: post a quiet notification, unless the player has notifications
-     * off or that game is on screen, where the socket has already put the move on the board.
+     * An opponent moved, acted, or offered or accepted a rematch, or our rematch offer expired:
+     * post a quiet notification, unless the player has notifications off or that game is on
+     * screen, where the socket has already shown it. A withdrawn rematch posts nothing and only
+     * takes down that offer's notification.
      * Malformed pushes are logged and dropped, and so are kinds this build doesn't know and pushes
      * with nothing to show: the server adds kinds, some of them silent with an empty title and body.
      */
@@ -88,6 +90,10 @@ object ToolEntryPoint : LightEntryPoint {
         val push = decodeFlamingoPush(data)
         if (push == null) {
             Log.w(TAG, "Ignoring a push that isn't a Flamingo event (${data.size} bytes)")
+            return
+        }
+        if (push.kind == FlamingoPushKind.REMATCH_WITHDRAWN) {
+            withdrawOfferNotification(push)
             return
         }
         if (!push.isKnownKind || !push.hasCopy) {
@@ -127,7 +133,23 @@ object ToolEntryPoint : LightEntryPoint {
             return
         }
         runCatching { notifications.post(push.notificationTitle, push.notificationText) }
-            .onSuccess { PostedNotification.gameId = push.gameID }
+            .onSuccess { PostedNotification.push = push }
             .onFailure { Log.e(TAG, "Couldn't post the notification for game ${push.gameID}", it) }
+    }
+
+    /**
+     * The silent `rematchWithdrawn`: posts nothing, whatever the setting, and takes down the
+     * notification showing only if it is that game's rematch offer. Best effort — the game's own
+     * rematch state stays the source of truth.
+     */
+    private fun withdrawOfferNotification(push: FlamingoPush) {
+        if (!shouldCancelOnWithdrawal(PostedNotification.push, push)) {
+            Log.d(TAG, "Rematch withdrawn in game ${push.gameID}; its offer isn't the notification showing")
+            return
+        }
+        val context = ToolContext.current ?: return
+        runCatching { context.notifications.cancel() }
+            .onSuccess { PostedNotification.clear() }
+            .onFailure { Log.e(TAG, "Couldn't take down the rematch offer for game ${push.gameID}", it) }
     }
 }

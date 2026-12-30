@@ -35,10 +35,12 @@ import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.gridUnitsAsDp
+import dev.neoneon.chesskit.Piece
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 class GamesListViewModel(
     private val identityStore: PlayerIdentityStore,
@@ -169,6 +171,11 @@ class GamesListScreen(sealedActivity: SealedLightActivity) :
     // Counts willShow calls, so Content can run a suspending recheck on each.
     private val showCount = MutableStateFlow(0)
 
+    // A rematch offer whose notification was showing when this list came up: Content opens the
+    // accept / dismiss screen for it. Not from willShow itself — the SDK is still in the middle of
+    // navigating to this screen then, and a nested navigateTo would leave its back stack out of step.
+    private val pendingRematchOffer = MutableStateFlow<RematchOfferPush?>(null)
+
     init {
         // The entry point gets no context from the SDK; this screen comes first, so it lends its own.
         ToolContext.attach(lightContext)
@@ -183,21 +190,29 @@ class GamesListScreen(sealedActivity: SealedLightActivity) :
         super.willShow()
         // The list says whose turn it is in every game, so a move notification has done its job
         // once the player is here — clearing it also clears LightOS's marker on the tool.
+        // A rematch offer is the one notification that asks for an answer, and a tap on it can't
+        // open anything of ours; so seeing it here opens the accept / dismiss screen instead.
+        PostedNotification.rematchOffer
+            ?.takeIf { rematchTimeLeft(it.expiresAt, Instant.now()) != null }
+            ?.let { pendingRematchOffer.value = it }
         clearNotification()
         showCount.value += 1
     }
 
     private fun clearNotification() {
         lightContext.notifications.cancel()
-        PostedNotification.gameId = null
+        PostedNotification.clear()
     }
 
     // Pops this list and opens [destination] in GameView, so back from the game returns
-    // here rather than to the finished create/join screen.
+    // here rather than to the finished create/join screen. A game hands back the rematch to go to
+    // ("Go to rematch", or an accepted offer), and this opens that in its place, so back from a
+    // rematch also lands here rather than on the game it rematched.
     private fun openGame(destination: NewGameDestination) {
-        navigateTo(screenFactory = {
-            GameView(it, destination.gameId, initialColor = destination.color)
-        })
+        navigateTo(
+            screenFactory = { GameView(it, destination.gameId, initialColor = destination.color) },
+            resultCallback = { next -> openGame(next) },
+        )
     }
 
     /** One section's rows, or [emptyNote] in their place. The rows are the same in both sections. */
@@ -221,7 +236,8 @@ class GamesListScreen(sealedActivity: SealedLightActivity) :
                     // the move log, so it's the only place that can tell a checkmate from an
                     // ordinary position, and it presents the ending.
                     .clickable {
-                        navigateTo(screenFactory = { GameView(it, game.id) })
+                        // White is only the seed, as before; GameView reads the seats off the record.
+                        openGame(NewGameDestination(game.id, Piece.Color.white))
                     }
                     .padding(vertical = 0.75f.gridUnitsAsDp()),
             )
@@ -239,6 +255,16 @@ class GamesListScreen(sealedActivity: SealedLightActivity) :
         // which turns the setting off and so unregisters the endpoint.
         val shows by showCount.collectAsState()
         LaunchedEffect(shows) { notificationsToggle.recheck() }
+
+        val rematchOffer by pendingRematchOffer.collectAsState()
+        LaunchedEffect(rematchOffer) {
+            val offer = rematchOffer ?: return@LaunchedEffect
+            pendingRematchOffer.value = null
+            navigateTo(
+                screenFactory = { RematchOfferScreen(it, offer) },
+                resultCallback = { destination -> openGame(destination) },
+            )
+        }
 
         LightTheme(colors = themeColors) {
             Column(

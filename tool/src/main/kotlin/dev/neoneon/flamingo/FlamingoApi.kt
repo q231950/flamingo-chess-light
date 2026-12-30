@@ -11,9 +11,11 @@ import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.put
+import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
@@ -84,6 +86,43 @@ internal class FlamingoApi(private val keyStore: PlayerKeyStore = PlayerKeyStore
         if (!response.status.isSuccess()) {
             throw IllegalStateException(deleteErrorMessage(response.status.value))
         }
+    }
+
+    /**
+     * Offers [playerId]'s opponent a rematch of the finished game [gameId], colours switched. If
+     * the opponent's own offer is open this accepts it, and [RematchResult.rematchGame] is the new
+     * game; once accepted it returns that game again. Repeating an open offer changes nothing.
+     */
+    suspend fun offerRematch(gameId: String, playerId: String): Result<RematchResult> =
+        rematchRequest(HttpMethod.Post, "/games/$gameId/rematch", playerId)
+
+    /** Accepts the opponent's open offer on [gameId]: [RematchResult.rematchGame] is the new game. */
+    suspend fun acceptRematch(gameId: String, playerId: String): Result<RematchResult> =
+        rematchRequest(HttpMethod.Post, "/games/$gameId/rematch/accept", playerId)
+
+    /** Withdraws [playerId]'s own open offer on [gameId]. The opponent is told nothing visible. */
+    suspend fun withdrawRematch(gameId: String, playerId: String): Result<RematchResult> =
+        rematchRequest(HttpMethod.Delete, "/games/$gameId/rematch", playerId)
+
+    /**
+     * The three rematch routes: signed like [deleteGame], with no body, so the signature covers
+     * zero bytes and nothing is passed to `setBody`. A refusal carries a `code`, which
+     * [rematchErrorMessage] turns into a short message.
+     */
+    private suspend fun rematchRequest(
+        method: HttpMethod,
+        route: String,
+        playerId: String,
+    ): Result<RematchResult> = runCatching {
+        val response = client.request("$BASE_URL$route") {
+            this.method = method
+            signed(method.value, "$BASE_PATH$route", playerId, body = "")
+        }
+        if (!response.status.isSuccess()) {
+            val code = rematchErrorCode(response.bodyAsText())
+            throw IllegalStateException(rematchErrorMessage(response.status.value, code))
+        }
+        response.body<RematchResult>()
     }
 
     suspend fun fetchGame(gameId: String): Result<GameDetail> = runCatching {
