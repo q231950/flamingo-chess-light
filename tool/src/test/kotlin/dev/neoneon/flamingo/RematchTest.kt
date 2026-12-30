@@ -3,6 +3,7 @@ package dev.neoneon.flamingo
 import dev.neoneon.chesskit.Board
 import dev.neoneon.chesskit.Piece
 import dev.neoneon.chesskit.Position
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import java.time.Instant
 import kotlin.test.AfterTest
@@ -274,22 +275,108 @@ class RematchTest {
     fun everyCodeHasAShortPlainMessage() {
         val byCode = mapOf(
             "not_seated" to 403, "wrong_player" to 403, "not_finished" to 409, "no_opponent" to 409,
-            "game_deleted" to 409, "no_open_offer" to 409, "offer_expired" to 410, "imessage_game" to 422,
+            "game_deleted" to 409, "no_open_offer" to 409, "offer_changed" to 409, "offer_expired" to 410,
+            "imessage_game" to 422,
         )
-        val messages = byCode.map { (code, status) -> rematchErrorMessage(status, code) }
+        RematchCall.entries.forEach { call ->
+            val messages = byCode.map { (code, status) -> rematchErrorMessage(status, code, call) }
 
-        assertEquals(byCode.size, messages.toSet().size, "every code says something different")
-        assertEquals("Rematch request expired", rematchErrorMessage(410, "offer_expired"))
-        messages.forEach { assertTrue(it.length <= 30, "\"$it\" is too long for the nav bar") }
+            assertEquals(byCode.size, messages.toSet().size, "every code says something different")
+            messages.forEach { assertTrue(it.length <= 30, "\"$it\" is too long for the nav bar") }
+        }
+        assertEquals("Rematch offer expired", rematchErrorMessage(410, "offer_expired", RematchCall.Accept))
+    }
+
+    @Test
+    fun noOpenOfferSaysWhatItMeansForEachCall() {
+        // Accept: never made, or withdrawn. Withdraw: never made, or already accepted (the screen
+        // then re-reads the game, so it shows Go to rematch).
+        assertEquals("Rematch offer was withdrawn", rematchErrorMessage(409, "no_open_offer", RematchCall.Accept))
+        assertEquals("No open offer to withdraw", rematchErrorMessage(409, "no_open_offer", RematchCall.Withdraw))
     }
 
     @Test
     fun statusesWithoutACodeFallBack() {
-        assertEquals("Couldn't verify this device", rematchErrorMessage(401, null))
-        assertEquals("Game not found", rematchErrorMessage(404, null))
-        assertEquals("Changed meanwhile, try again", rematchErrorMessage(409, null))
-        assertEquals("Rematch failed (500)", rematchErrorMessage(500, null))
-        assertEquals("Rematch failed (500)", rematchErrorMessage(500, "something_new"))
+        val call = RematchCall.Offer
+        assertEquals("Couldn't verify this device", rematchErrorMessage(401, null, call))
+        assertEquals("Game not found", rematchErrorMessage(404, null, call))
+        // A reused nonce reads like a changed offer: both mean try again.
+        assertEquals("Offer changed, try again", rematchErrorMessage(409, null, call))
+        assertEquals("Offer changed, try again", rematchErrorMessage(409, "offer_changed", call))
+        assertEquals("Rematch failed (500)", rematchErrorMessage(500, null, call))
+        assertEquals("Rematch failed (500)", rematchErrorMessage(500, "something_new", call))
+    }
+
+    // MARK: Retrying a changed offer
+
+    private val changed = RematchRefusal(409, "offer_changed", RematchCall.Accept)
+    private val nonceReused = RematchRefusal(409, null, RematchCall.Accept)
+    private val gone = RematchRefusal(409, "no_open_offer", RematchCall.Accept)
+
+    @Test
+    fun onlyAChangedOfferOrAReusedNonceIsWorthRetrying() {
+        assertTrue(changed.isWorthRetrying)
+        assertTrue(nonceReused.isWorthRetrying)
+        assertFalse(gone.isWorthRetrying)
+        assertFalse(RematchRefusal(410, "offer_expired", RematchCall.Accept).isWorthRetrying)
+        assertFalse(RematchRefusal(500, null, RematchCall.Accept).isWorthRetrying)
+    }
+
+    @Test
+    fun retriesOnceAfterRefetchingAndReturnsTheSecondAnswer() = runBlocking<Unit> {
+        val answers = ArrayDeque(listOf(Result.failure<String>(changed), Result.success("accepted")))
+        var calls = 0
+        var refetches = 0
+
+        val result = retryingOnceIfChanged(
+            call = { calls++; answers.removeFirst() },
+            beforeRetry = { refetches++; true },
+        )
+
+        assertEquals("accepted", result.getOrNull())
+        assertEquals(2, calls)
+        assertEquals(1, refetches)
+    }
+
+    @Test
+    fun neverRetriesTwice() = runBlocking<Unit> {
+        var calls = 0
+
+        val result = retryingOnceIfChanged<String>(call = { calls++; Result.failure(nonceReused) })
+
+        assertEquals(2, calls)
+        assertEquals("Offer changed, try again", result.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun doesNotRetryOtherRefusalsOrSuccess() = runBlocking<Unit> {
+        var calls = 0
+        retryingOnceIfChanged<String>(call = { calls++; Result.failure(gone) })
+        retryingOnceIfChanged(call = { calls++; Result.success("ok") })
+        retryingOnceIfChanged<String>(call = { calls++; Result.failure(IllegalStateException("offline")) })
+
+        assertEquals(3, calls)
+    }
+
+    @Test
+    fun aRefetchThatShowsTheOfferMovedOnStopsTheRetry() = runBlocking<Unit> {
+        var calls = 0
+
+        val result = retryingOnceIfChanged<String>(
+            call = { calls++; Result.failure(changed) },
+            beforeRetry = { false },
+        )
+
+        assertEquals(1, calls)
+        assertEquals(changed, result.exceptionOrNull())
+    }
+
+    // MARK: The words
+
+    @Test
+    fun usesTheWordsEveryClientShares() {
+        assertEquals("Rematch Offered", REMATCH_OFFERED_LABEL)
+        assertEquals("Withdraw Rematch", WITHDRAW_REMATCH_LABEL)
     }
 
     // MARK: Pushes

@@ -153,13 +153,19 @@ Light Phone".
   can't be rematched). An `offered` whose `expiresAt` has passed reads as expired
   (`Rematch.effectiveStatus`).
 - **The actions pane** (`GameView` → `RematchRows`, first in the pane) follows the contract's table
-  through `pickRematchAction`: **Rematch**; **Rematch requested** (greyed) + **Withdraw rematch**;
+  through `pickRematchAction`: **Rematch**; **Rematch Offered** (greyed) + **Withdraw Rematch**;
   **Accept rematch**; **Go to rematch**. Greyed "Rematch" while the game is on or can't be
   rematched. Finished means the server's finished (`isRecordedByServer`), as for archiving.
 - **Three signed calls** (`FlamingoApi.offerRematch` / `acceptRematch` / `withdrawRematch`), empty
-  body, signed like delete; `RematchResult` (game, rematchGame). Refusals carry a `code`, turned
-  into a short nav-bar message by `rematchErrorMessage`. `GameViewViewModel.RematchUpdate` tracks
-  one call at a time.
+  body, signed like delete; `RematchResult` (game, rematchGame). A refusal is a `RematchRefusal`
+  with the server's `code`, turned into a short message by `rematchErrorMessage(status, code,
+  call)` — `no_open_offer` reads differently for an accept (the offer was withdrawn) and a
+  withdraw (none open; the screen re-reads, so an accepted one shows Go to rematch).
+  `offer_changed` and a 409 without a code (reused nonce) are retried once, after a re-read and
+  with a fresh nonce (`retryingOnceIfChanged`). `GameViewViewModel.RematchUpdate` tracks one call
+  at a time.
+- **The words are fixed for every client:** **Rematch Offered** (`REMATCH_OFFERED_LABEL`) and
+  **Withdraw Rematch** (`WITHDRAW_REMATCH_LABEL`), casing included.
 - **Take the state from responses and frames, never a re-fetch:** `GET /flamingo/games/:id` is
   cached for 5 s. Every read goes through `newerRematch`, which keeps whichever view changed last.
 - **A new game opens in the old one's place.** `GameView`'s result is a `NewGameDestination`:
@@ -176,7 +182,7 @@ Light Phone".
   raises `Notifications.RematchAccepted` (LATER / PLAY). Our own echo just updates the state.
 - **Dismiss is client-only**: it closes the prompt or screen, nothing is sent or stored, and the
   prompt comes back every time the game is opened while the offer is open.
-- **The "Rematch requested" label** (`GameListRow`, so the games list and the archive) shows for
+- **The "Rematch Offered" label** (`GameListRow`, so the games list and the archive) shows for
   both players while the offer is open, at full contrast under the greyed status line. The server
   bumps `updatedAt` on an offer, so the game tops its section (PAST GAMES; sections still follow
   `isCompleted`). Nothing is archived or unarchived.

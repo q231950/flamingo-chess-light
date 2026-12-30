@@ -94,33 +94,33 @@ internal class FlamingoApi(private val keyStore: PlayerKeyStore = PlayerKeyStore
      * game; once accepted it returns that game again. Repeating an open offer changes nothing.
      */
     suspend fun offerRematch(gameId: String, playerId: String): Result<RematchResult> =
-        rematchRequest(HttpMethod.Post, "/games/$gameId/rematch", playerId)
+        rematchRequest(HttpMethod.Post, "/games/$gameId/rematch", playerId, RematchCall.Offer)
 
     /** Accepts the opponent's open offer on [gameId]: [RematchResult.rematchGame] is the new game. */
     suspend fun acceptRematch(gameId: String, playerId: String): Result<RematchResult> =
-        rematchRequest(HttpMethod.Post, "/games/$gameId/rematch/accept", playerId)
+        rematchRequest(HttpMethod.Post, "/games/$gameId/rematch/accept", playerId, RematchCall.Accept)
 
     /** Withdraws [playerId]'s own open offer on [gameId]. The opponent is told nothing visible. */
     suspend fun withdrawRematch(gameId: String, playerId: String): Result<RematchResult> =
-        rematchRequest(HttpMethod.Delete, "/games/$gameId/rematch", playerId)
+        rematchRequest(HttpMethod.Delete, "/games/$gameId/rematch", playerId, RematchCall.Withdraw)
 
     /**
      * The three rematch routes: signed like [deleteGame], with no body, so the signature covers
-     * zero bytes and nothing is passed to `setBody`. A refusal carries a `code`, which
-     * [rematchErrorMessage] turns into a short message.
+     * zero bytes and nothing is passed to `setBody`. A refusal is a [RematchRefusal], carrying the
+     * server's `code` and a short message; each call signs afresh, so a retry has a new nonce.
      */
     private suspend fun rematchRequest(
         method: HttpMethod,
         route: String,
         playerId: String,
+        call: RematchCall,
     ): Result<RematchResult> = runCatching {
         val response = client.request("$BASE_URL$route") {
             this.method = method
             signed(method.value, "$BASE_PATH$route", playerId, body = "")
         }
         if (!response.status.isSuccess()) {
-            val code = rematchErrorCode(response.bodyAsText())
-            throw IllegalStateException(rematchErrorMessage(response.status.value, code))
+            throw RematchRefusal(response.status.value, rematchErrorCode(response.bodyAsText()), call)
         }
         response.body<RematchResult>()
     }

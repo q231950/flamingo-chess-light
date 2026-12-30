@@ -65,14 +65,21 @@ internal fun Rematch.effectiveStatus(now: Instant): RematchStatus = when (status
 internal fun Rematch?.isOpen(now: Instant): Boolean = this?.effectiveStatus(now) == RematchStatus.Offered
 
 /**
- * Whether this game carries a rematch offer that can still be accepted — the **Rematch requested**
+ * Whether this game carries a rematch offer that can still be accepted — the **Rematch Offered**
  * label in the games list and the archive. The same for both players, whoever offered, and a
  * dismissal (which the server never hears of) doesn't hide it.
  */
 fun Game.hasOpenRematchOffer(now: Instant = Instant.now()): Boolean = rematch.isOpen(now)
 
-/** The label both lists show under a game with an open offer. */
-const val REMATCH_REQUESTED_LABEL = "Rematch requested"
+/**
+ * The words for an open offer, the same on every client (the person's decision, pinned in
+ * `neoneon/docs/flamingo-api.md`): the label both lists show under a game with an open offer, for
+ * both players, and the greyed item the player who offered sees in the actions pane.
+ */
+const val REMATCH_OFFERED_LABEL = "Rematch Offered"
+
+/** The action that withdraws our own open offer — exactly these words, as on every client. */
+const val WITHDRAW_REMATCH_LABEL = "Withdraw Rematch"
 
 /**
  * What the game's actions pane offers for a rematch — the table under "How a client picks the
@@ -86,7 +93,7 @@ internal sealed interface RematchAction {
     /** **Rematch**: nothing offered yet, or the last offer was withdrawn or expired. */
     data object Offer : RematchAction
 
-    /** **Rematch requested** (greyed) and **Withdraw rematch**: our own offer is open. */
+    /** **Rematch Offered** (greyed) and **Withdraw Rematch**: our own offer is open. */
     data object Requested : RematchAction
 
     /** **Accept rematch**: the opponent's offer is open. */
@@ -176,6 +183,27 @@ internal fun rematchTimeLeft(expiresAt: String?, now: Instant): String? {
 
 // MARK: Errors
 
+/** Which rematch route a refusal answered: `no_open_offer` means something different for each. */
+internal enum class RematchCall { Offer, Accept, Withdraw }
+
+/**
+ * A rematch route's refusal, keeping [status] and the machine-readable [code] so callers can tell
+ * one worth retrying ([isWorthRetrying]) from one to report; [message] is [rematchErrorMessage].
+ */
+internal class RematchRefusal(
+    val status: Int,
+    val code: String?,
+    call: RematchCall,
+) : IllegalStateException(rematchErrorMessage(status, code, call)) {
+    /**
+     * The offer changed while the request ran (`offer_changed`), or the signing nonce was already
+     * used (a 409 with no code). Both mean "try again with a fresh nonce", which every signed
+     * request gets anyway.
+     */
+    val isWorthRetrying: Boolean
+        get() = status == 409 && (code == null || code == "offer_changed")
+}
+
 @Serializable
 private data class RematchErrorBody(val code: String? = null)
 
@@ -194,23 +222,46 @@ internal fun rematchErrorCode(body: String): String? =
 /**
  * A short message for a refused rematch call, for the game screen's nav bar and the accept screen.
  * Branches on the server's `code`, never its `reason`; statuses without a code fall back on the
- * status alone, as the archive and delete messages do.
+ * status alone, as the archive and delete messages do. `no_open_offer` depends on [call]: for an
+ * accept the offer is gone (never made, or withdrawn); for a withdraw there is none open (never
+ * made, or already accepted — the game screen re-reads it, so it then shows Go to rematch).
  */
-internal fun rematchErrorMessage(status: Int, code: String?): String = when (code) {
+internal fun rematchErrorMessage(status: Int, code: String?, call: RematchCall): String = when (code) {
     "not_seated" -> "Not your game"
     "wrong_player" -> "Not your offer to answer"
     "not_finished" -> "Game isn't over yet"
     "no_opponent" -> "No opponent to play"
     "game_deleted" -> "You deleted this game"
-    "no_open_offer" -> "No open rematch request"
-    "offer_expired" -> "Rematch request expired"
+    "no_open_offer" -> when (call) {
+        RematchCall.Accept -> "Rematch offer was withdrawn"
+        RematchCall.Withdraw -> "No open offer to withdraw"
+        RematchCall.Offer -> "No open rematch offer"
+    }
+    "offer_changed" -> "Offer changed, try again"
+    "offer_expired" -> "Rematch offer expired"
     "imessage_game" -> "Not for iMessage games"
     else -> when (status) {
         401 -> "Couldn't verify this device"
         404 -> "Game not found"
-        409 -> "Changed meanwhile, try again"
+        409 -> "Offer changed, try again"
         else -> "Rematch failed ($status)"
     }
+}
+
+/**
+ * Runs a rematch [call], and once more if it was refused with one worth retrying
+ * ([RematchRefusal.isWorthRetrying]): the contract's answer to `offer_changed` and to a reused
+ * nonce is "refetch and try again". [beforeRetry] does the refetch and says whether the call still
+ * makes sense; false leaves the first refusal standing. Never more than one retry.
+ */
+internal suspend fun <T> retryingOnceIfChanged(
+    call: suspend () -> Result<T>,
+    beforeRetry: suspend () -> Boolean = { true },
+): Result<T> {
+    val first = call()
+    val refusal = first.exceptionOrNull() as? RematchRefusal ?: return first
+    if (!refusal.isWorthRetrying || !beforeRetry()) return first
+    return call()
 }
 
 // MARK: Copy

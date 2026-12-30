@@ -72,7 +72,8 @@ class RematchOfferViewModel(
             val playerId = identityStore.getOrCreate()
             // Signed, so the server must hold this install's key; a no-op once registered.
             identityStore.ensureRegistered(api, playerId)
-            api.acceptRematch(offer.gameId, playerId).fold(
+            // An offer that changed mid-request, or a reused nonce: once more, with a fresh nonce.
+            retryingOnceIfChanged(call = { api.acceptRematch(offer.gameId, playerId) }).fold(
                 onSuccess = { result ->
                     val game = result.rematchGame
                     _state.value = if (game == null) {

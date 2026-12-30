@@ -964,19 +964,19 @@ class GameViewViewModel(
     /** **Rematch**: offers one, or accepts the opponent's if theirs crossed ours (then opens it). */
     fun offerRematch() {
         if (_state.value.rematchAction() != RematchAction.Offer) return
-        sendRematch("Couldn't offer a rematch") { id, player -> api.offerRematch(id, player) }
+        sendRematch("Couldn't offer a rematch", RematchAction.Offer) { id, player -> api.offerRematch(id, player) }
     }
 
     /** **Accept rematch**, from the actions pane or the prompt: opens the new game. */
     fun acceptRematch() {
         if (_state.value.rematchAction() != RematchAction.Accept) return
-        sendRematch("Couldn't accept") { id, player -> api.acceptRematch(id, player) }
+        sendRematch("Couldn't accept", RematchAction.Accept) { id, player -> api.acceptRematch(id, player) }
     }
 
-    /** **Withdraw rematch**: our own open offer. The opponent sees nothing but the offer gone. */
+    /** **Withdraw Rematch**: our own open offer. The opponent sees nothing but the offer gone. */
     fun withdrawRematch() {
         if (_state.value.rematchAction() != RematchAction.Requested) return
-        sendRematch("Couldn't withdraw") { id, player -> api.withdrawRematch(id, player) }
+        sendRematch("Couldn't withdraw", RematchAction.Requested) { id, player -> api.withdrawRematch(id, player) }
     }
 
     /** **Go to rematch**: hands the new game to the list behind, which opens it in this one's place. */
@@ -993,9 +993,12 @@ class GameViewViewModel(
 
     // The three calls share their bookkeeping: one at a time, signed (so the key is registered
     // first, as for delete), the offer's new state taken from the response — never a re-fetch,
-    // which may be cached — and a new game in the response opened at once.
+    // which may be cached — and a new game in the response opened at once. A refusal saying the
+    // offer changed mid-request (or a reused nonce) re-reads the game and tries once more, as long
+    // as the pane would still offer the same item ([expected]); see retryingOnceIfChanged.
     private fun sendRematch(
         fallback: String,
+        expected: RematchAction,
         call: suspend (gameId: String, playerId: String) -> Result<RematchResult>,
     ) {
         val current = _state.value
@@ -1004,7 +1007,13 @@ class GameViewViewModel(
         _state.update { it.copy(rematchUpdate = RematchUpdate.Sending, notifications = Notifications.Hidden) }
         viewModelScope.launch(Dispatchers.IO) {
             identityStore.ensureRegistered(api, playerId)
-            call(gameId, playerId).fold(
+            retryingOnceIfChanged(
+                call = { call(gameId, playerId) },
+                beforeRetry = {
+                    refreshRematch()
+                    _state.value.rematchAction() == expected
+                },
+            ).fold(
                 onSuccess = { result ->
                     val next = result.rematchGame
                     _state.update {
@@ -1021,7 +1030,8 @@ class GameViewViewModel(
                 },
                 onFailure = { error ->
                     _state.update { it.copy(rematchUpdate = RematchUpdate.Failed(error.message ?: fallback)) }
-                    // A refusal usually means the offer moved on (withdrawn, expired, accepted).
+                    // A refusal usually means the offer moved on (withdrawn, expired, accepted):
+                    // re-read it, so a withdraw that met an accepted offer shows Go to rematch.
                     refreshRematch()
                 },
             )
@@ -1474,8 +1484,8 @@ private fun RematchRows(
         RematchAction.None -> ActionRow(label = "Rematch", enabled = false, onClick = {})
         RematchAction.Offer -> ActionRow(label = "Rematch", enabled = idle, onClick = actions.onOfferRematch)
         RematchAction.Requested -> {
-            ActionRow(label = REMATCH_REQUESTED_LABEL, enabled = false, onClick = {})
-            ActionRow(label = "Withdraw rematch", enabled = idle, onClick = actions.onWithdrawRematch)
+            ActionRow(label = REMATCH_OFFERED_LABEL, enabled = false, onClick = {})
+            ActionRow(label = WITHDRAW_REMATCH_LABEL, enabled = idle, onClick = actions.onWithdrawRematch)
         }
         RematchAction.Accept -> ActionRow(label = "Accept rematch", enabled = idle, onClick = actions.onAcceptRematch)
         is RematchAction.GoTo -> ActionRow(label = "Go to rematch", enabled = true, onClick = actions.onGoToRematch)

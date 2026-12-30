@@ -38,7 +38,7 @@ fun GameListRow(
         // players while the offer can be accepted — dismissing it doesn't hide it.
         if (game.hasOpenRematchOffer()) {
             LightText(
-                text = REMATCH_REQUESTED_LABEL,
+                text = REMATCH_OFFERED_LABEL,
                 variant = LightTextVariant.Detail,
             )
         }
