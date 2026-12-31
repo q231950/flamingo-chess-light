@@ -60,14 +60,40 @@ class LiveFrameTest {
     }
 
     @Test
-    fun ignoresAWellFormedFrameWithAnIntentItDoesNotKnow() {
-        // neoneon's rematch frames, as a build that predates them receives them.
+    fun appliesTheFourRematchFrames() {
         val rematch = """{"createdAt":"2026-12-30T14:13:20Z","expiresAt":"2026-12-31T14:13:20Z",""" +
             """"gameID":null,"offeredByPlayerID":"$player","respondedAt":null,"status":"offered"}"""
         listOf("rematchOffer", "rematchAccept", "rematchWithdrawn", "rematchExpired").forEach { intent ->
+            val frame = classifyLiveFrame("""{"intent":"$intent","player":"$player","rematch":$rematch}""")
+            assertIs<LiveFrame.Action>(frame, intent)
+            assertEquals(intent, frame.action.intent)
+            assertEquals("offered", frame.action.rematch?.status)
+            assertEquals(null, frame.action.lan)
+        }
+    }
+
+    @Test
+    fun decodesTheContractsAcceptExample() {
+        // neoneon/docs/flamingo-api.md, "Rematch frames".
+        val text = """{"intent":"rematchAccept","player":"BBBBBBBB-0000-0000-0000-000000000002",""" +
+            """"rematch":{"createdAt":"2026-12-30T14:13:20Z","expiresAt":"2026-12-31T14:13:20Z",""" +
+            """"gameID":"DDDDDDDD-0000-0000-0000-000000000004",""" +
+            """"offeredByPlayerID":"AAAAAAAA-0000-0000-0000-000000000001",""" +
+            """"respondedAt":"2026-12-30T14:20:05Z","status":"accepted"}}"""
+
+        val frame = classifyLiveFrame(text)
+
+        assertIs<LiveFrame.Action>(frame)
+        assertEquals("DDDDDDDD-0000-0000-0000-000000000004", frame.action.rematch?.gameID)
+        assertEquals("2026-12-30T14:20:05Z", frame.action.rematch?.respondedAt)
+    }
+
+    @Test
+    fun ignoresAWellFormedFrameWithAnIntentItDoesNotKnow() {
+        listOf("rematchSeen", "somethingNew").forEach { intent ->
             assertEquals(
                 LiveFrame.Ignored(intent),
-                classifyLiveFrame("""{"intent":"$intent","player":"$player","rematch":$rematch}"""),
+                classifyLiveFrame("""{"intent":"$intent","player":"$player","extra":{"a":1}}"""),
             )
         }
         // Without a player too: the intent alone makes it well-formed enough to ignore.

@@ -57,6 +57,8 @@ and has nothing to do with the games you play in the app.
 
 - **Offer a draw**, accept or decline one, or **resign** — from the game actions behind the
   ellipsis.
+- **Rematch** a finished remote game, colours switched. Your opponent has 24 hours to accept,
+  and while the offer is open the game says "Rematch Offered" in your games.
 - Checkmate, stalemate, threefold repetition, the fifty-move rule and insufficient material are
   all recognized, and the game says how it ended.
 - A king in check is marked. The last move can be marked on the board — every last move, only

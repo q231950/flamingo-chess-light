@@ -34,5 +34,13 @@ fun GameListRow(
             variant = LightTextVariant.Detail,
             lighten = true,
         )
+        // Highlighted the Light way: full contrast where the line above is greyed. Shown to both
+        // players while the offer can be accepted — dismissing it doesn't hide it.
+        if (game.hasOpenRematchOffer()) {
+            LightText(
+                text = REMATCH_OFFERED_LABEL,
+                variant = LightTextVariant.Detail,
+            )
+        }
     }
 }

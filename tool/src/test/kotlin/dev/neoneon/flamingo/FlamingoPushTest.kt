@@ -124,20 +124,27 @@ class FlamingoPushTest {
 
     @Test
     fun decodesAKindItDoesNotKnowButNeverPostsIt() {
-        // The server's silent withdrawal: `n` 0, empty title and body. Before this build ignored
-        // unknown kinds it showed "Your opponent made a move".
-        val withdrawn = """{"body":"","gameID":"$gameId","kind":"rematchWithdrawn","n":0,"title":""}"""
         // A later kind with copy and extra keys: still not this build's to show.
-        val offer = """{"body":"wants a rematch — you'd play white","color":"white",""" +
-            """"expiresAt":"2026-12-30T14:30:00Z","gameID":"$gameId","kind":"rematchOffer","n":0,""" +
-            """"offeredByPlayerID":"AB98F326-AA39-4F83-8E15-EA8ECABBFC05","title":"blueberry764"}"""
+        val body = """{"body":"looked at your offer","gameID":"$gameId","kind":"rematchSeen","n":0,""" +
+            """"seenAt":"2026-12-30T14:30:00Z","title":"blueberry764"}"""
 
-        listOf(withdrawn, offer).forEach { body ->
-            val decoded = decodeFlamingoPush(bytes(body))
-            assertNotNull(decoded, body)
-            assertFalse(decoded.isKnownKind, body)
-            assertFalse(shouldPost(decoded, openGameId = null, notificationsEnabled = true), body)
-        }
+        val decoded = decodeFlamingoPush(bytes(body))
+
+        assertNotNull(decoded)
+        assertFalse(decoded.isKnownKind)
+        assertFalse(shouldPost(decoded, openGameId = null, notificationsEnabled = true))
+    }
+
+    @Test
+    fun theSilentWithdrawalIsNeverPosted() {
+        // Before unknown kinds were ignored this showed "Your opponent made a move".
+        val body = """{"body":"","gameID":"$gameId","kind":"rematchWithdrawn","n":0,"title":""}"""
+
+        val decoded = decodeFlamingoPush(bytes(body))
+
+        assertNotNull(decoded)
+        assertFalse(decoded.isKnownKind)
+        assertFalse(shouldPost(decoded, openGameId = null, notificationsEnabled = true))
     }
 
     @Test

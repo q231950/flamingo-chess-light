@@ -95,6 +95,7 @@ the SDK supplies the back button. Screens come in `LightScreen` / `LightViewMode
 | `SharePhrase` | Sharing the invite code from inside a game |
 | `GameView` / `ChessBoard` | The board, its ViewModel, and rendering (a newspaper diagram — hatched dark squares on newsprint, iOS's piece set (see The pieces) — check highlight, last move framed (dashed from, solid to), selection framed in ink, targets dotted in light grey) |
 | `GameActions` / `GameOutcome` | Draw offer/answer/decline, resign, the delete confirmation's text, and how a game ended |
+| `Rematch` / `RematchOfferScreen` | Rematch offers on finished remote games: `Rematch` (the wire DTO), the action-pane table (`pickRematchAction`), the label, stale-read merging (`newerRematch`), error messages; the accept / dismiss screen — see Rematch below |
 | `GamePanes` | Promotion picker, action row and centered message, shared by `GameView` and `HotSeatScreen` |
 | `HotSeatScreen` / `HotSeatGameModel` | "Local": two players on one phone, offline — see Hot seat below |
 | `HotSeatGame` / `HotSeatGameStore` (port) / `DataStoreHotSeatGameStore` (adapter) | The one stored hot seat game |
@@ -138,6 +139,61 @@ The live list (`GET /flamingo/games?archived=false`) holds running and finished 
 - Not ported from iOS: re-reading the list on a push, opening a past game as a replay (every game
   opens `GameView`), the seat-relative "You won" / "You lost" (rows keep `statusLabel`), swipe
   actions and pull to refresh.
+
+## Rematch
+
+From a finished remote game either player can offer a rematch, colours switched; the opponent has
+24 hours to accept, and accepting creates a new game, active from the start position. The server
+side is neoneon's `docs/rematch-plan.md` and `docs/flamingo-api.md` ("Rematch", "Rematch pushes",
+"Live socket → Rematch frames"), its phases 1–3; this is the plan's "Changes needed in the apps →
+Light Phone".
+
+- **State lives on the game:** `Game.rematch` (`Rematch`, the server's `RematchDTO`) and
+  `Game.rematchOfGameID`, both optional so older servers decode, plus `gameOrigin` (iMessage games
+  can't be rematched). An `offered` whose `expiresAt` has passed reads as expired
+  (`Rematch.effectiveStatus`).
+- **The actions pane** (`GameView` → `RematchRows`, first in the pane) follows the contract's table
+  through `pickRematchAction`: **Rematch**; **Rematch Offered** (greyed) + **Withdraw Rematch**;
+  **Accept rematch**; **Go to rematch**. Greyed "Rematch" while the game is on or can't be
+  rematched. Finished means the server's finished (`isRecordedByServer`), as for archiving.
+- **Three signed calls** (`FlamingoApi.offerRematch` / `acceptRematch` / `withdrawRematch`), empty
+  body, signed like delete; `RematchResult` (game, rematchGame). A refusal is a `RematchRefusal`
+  with the server's `code`, turned into a short message by `rematchErrorMessage(status, code,
+  call)` — `no_open_offer` reads differently for an accept (the offer was withdrawn) and a
+  withdraw (none open; the screen re-reads, so an accepted one shows Go to rematch).
+  `offer_changed` and a 409 without a code (reused nonce) are retried once, after a re-read and
+  with a fresh nonce (`retryingOnceIfChanged`). `GameViewViewModel.RematchUpdate` tracks one call
+  at a time.
+- **The words are fixed for every client:** **Rematch Offered** (`REMATCH_OFFERED_LABEL`) and
+  **Withdraw Rematch** (`WITHDRAW_REMATCH_LABEL`), casing included.
+- **Take the state from responses and frames, never a re-fetch:** `GET /flamingo/games/:id` is
+  cached for 5 s. Every read goes through `newerRematch`, which keeps whichever view changed last.
+- **A new game opens in the old one's place.** `GameView`'s result is a `NewGameDestination`:
+  "Go to rematch", or an accept (or an offer that met the opponent's) handing back `rematchGame`,
+  goes back to the list it came from (games list or archive), which opens it, so back from the
+  rematch lands on the list.
+- **Finished games stay connected.** The rematch frames come on the finished game's socket, so
+  `GameView.connect` no longer skips finished games. Returning to the foreground or a dropped
+  socket on a finished game re-reads only the rematch state (`refreshRematch`), so the replay
+  position survives.
+- **Frames** (`rematchOffer | rematchAccept | rematchWithdrawn | rematchExpired`, with the whole
+  `rematch`) are sent to the actor's own connection too: they replace the state, and only the
+  *opponent's* offer raises `Notifications.RematchPrompt` (DISMISS / ACCEPT) and only their accept
+  raises `Notifications.RematchAccepted` (LATER / PLAY). Our own echo just updates the state.
+- **Dismiss is client-only**: it closes the prompt or screen, nothing is sent or stored, and the
+  prompt comes back every time the game is opened while the offer is open.
+- **The "Rematch Offered" label** (`GameListRow`, so the games list and the archive) shows for
+  both players while the offer is open, at full contrast under the greyed status line. The server
+  bumps `updatedAt` on an offer, so the game tops its section (PAST GAMES; sections still follow
+  `isCompleted`). Nothing is archived or unarchived.
+- **Pushes:** `rematchOffer`, `rematchAccept` and `rematchExpired` notify like the other kinds
+  (`rematchAccept` is skipped while the game it rematches is on screen). `rematchWithdrawn` posts
+  nothing and cancels the notification only if it is that game's offer
+  (`shouldCancelOnWithdrawal`). A tap on a Light notification can't open anything of ours, so the
+  stand-in for "tapping the offer opens the accept / dismiss screen" is: when the games list shows
+  while the notification is an open rematch offer (`PostedNotification.rematchOffer`), it opens
+  `RematchOfferScreen`, built from the push alone (name, colour, deadline), so it works for an
+  archived or unloaded game. Accept opens the new game; Dismiss returns to the list.
 
 ## The pieces
 
@@ -268,8 +324,8 @@ games first, then local ones.
 
 ## Push notifications
 
-Like iOS: when the opponent moves, offers/accepts/declines a draw or resigns, the Light Phone
-shows a quiet notification ("blueberry764" / "played Nf3") — **only if the player turned
+Like iOS: when the opponent moves, offers/accepts/declines a draw, resigns, or offers/accepts a
+rematch (or our own rematch offer expires), the Light Phone shows a quiet notification ("blueberry764" / "played Nf3") — **only if the player turned
 Settings → Notifications on**; it is off by default. The server half is neoneon's
 `docs/flamingo-api.md`, "Push notifications"; the plan and its investigation (what can be
 customised, why silence is the client's business) are in `docs/light-push-plan.md`.
@@ -304,8 +360,9 @@ customised, why silence is the client's business) are in `docs/light-push-plan.m
   an unregister failed) and, via `shouldNotify`, the game on screen (`OpenGame`, set by
   `GameViewViewModel` while shown and foregrounded — the socket already showed the move); else
   `LightNotifications.post`, a plain notification, not an alert: nothing wakes the screen. Each of
-  the five known kinds (`FlamingoPushKind.NOTIFYING`: move and the four game actions) notifies, as
-  on iOS. **A `kind` this build doesn't know is dropped**, and so is any push whose title and body
+  the known kinds (`FlamingoPushKind.NOTIFYING`: move, the four game actions, and `rematchOffer`,
+  `rematchAccept`, `rematchExpired`) notifies, as on iOS; the silent `rematchWithdrawn` never does
+  (see Rematch). **A `kind` this build doesn't know is dropped**, and so is any push whose title and body
   are both blank: the server adds kinds (see `flamingo-api.md`, "Route on `kind`"), some silent
   with empty copy, and stand-in text would turn those into "Your opponent made a move". Decoding
   stays loose — any `kind` string decodes — so the drop is a decision, not a decode failure.
@@ -317,7 +374,8 @@ customised, why silence is the client's business) are in `docs/light-push-plan.m
   that needs an SDK change (a context for `LightEntryPoint`), which is Light's to make.
 - **Tapping** a notification does nothing of ours — `LightNotifications.post` sets no intent;
   LightOS marks the tool and the player opens it from there. The games list clears the
-  notification when it shows, and a game clears it when it's that game's (`PostedNotification`).
+  notification when it shows, and a game clears it when it's that game's (`PostedNotification`,
+  which keeps the whole push). A rematch offer is the exception: see Rematch.
 - **Permission:** `POST_NOTIFICATIONS` is in `lighttool.toml`'s `permissions`, and is asked for
   only from the Notifications toggle (above). `FLAMINGO_ASKED_FOR_NOTIFICATIONS`, the key of the
   earlier ask-once-on-launch prompt, is no longer read or written.
@@ -332,7 +390,9 @@ Live frames (`LiveAction`), over `wss://neoneon.dev/flamingo/games/<gameId>/sock
 { "intent": "move", "player": "<uuid>", "lan": "e2e4", "fen": "<pre-move FEN>", "n": 3 }
 ```
 
-`intent` ∈ `move | offerDraw | acceptDraw | declineDraw | resign`. The gameId is in the
+`intent` ∈ `move | offerDraw | acceptDraw | declineDraw | resign`, plus four the server sends and
+this client never does: `rematchOffer | rematchAccept | rematchWithdrawn | rematchExpired`, which
+carry `rematch` instead of `lan`/`fen`/`n` (see Rematch). The gameId is in the
 path and never repeated in the frame. `lan` is present only for moves; `fen` and `n`
 travel on every frame — draw/resign included — so the live path writes the same server
 history as the HTTP one. For a draw/resign frame, `fen` is the current position and `n` is
@@ -359,8 +419,9 @@ know"), and treating them as errors would reload and reconnect the game on every
 - **Compare player IDs case-insensitively** (`samePlayer`). This client mints lowercase
   `UUID.randomUUID()` strings; the server round-trips them through a Swift `UUID` and
   echoes them back uppercase. A plain `==` silently resolved every player to black.
-- **Editing the name and deleting a game are signed.** `PATCH /flamingo/players/:id` and
-  `DELETE /flamingo/games/:id` require a P-256 signature from a key generated in the
+- **Editing the name, deleting a game and the three rematch routes are signed.**
+  `PATCH /flamingo/players/:id`, `DELETE /flamingo/games/:id` and `…/games/:id/rematch` (POST,
+  DELETE) / `…/rematch/accept` (POST) require a P-256 signature from a key generated in the
   **AndroidKeyStore** (`PlayerKeyStore`); reads are not signed.
   `SignedRequestPayload.canonical` must agree **byte for byte** with neoneon's
   `SignedRequest.swift` and iOS's — the shared fixture in `neoneon/docs/flamingo-api.md` is

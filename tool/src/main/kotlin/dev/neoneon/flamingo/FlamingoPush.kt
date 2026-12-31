@@ -35,6 +35,13 @@ data class FlamingoPush(
     val kind: String,
     val title: String,
     val body: String,
+    // Extra keys on the rematch kinds only (see `neoneon/docs/flamingo-api.md`, "Rematch pushes").
+    // rematchOffer: whose offer it is, when it lapses, and the colour this player would play.
+    val offeredByPlayerID: String? = null,
+    val expiresAt: String? = null,
+    val color: String? = null,
+    // rematchAccept: the game rematched; [gameID] is then the new game.
+    val rematchOfGameID: String? = null,
 )
 
 // Unknown keys are ignored so the server can add fields without breaking a released tool.
@@ -68,7 +75,25 @@ internal object FlamingoPushKind {
     const val DECLINE_DRAW = "declineDraw"
     const val RESIGN = "resign"
 
-    val NOTIFYING: Set<String> = setOf(MOVE, OFFER_DRAW, ACCEPT_DRAW, DECLINE_DRAW, RESIGN)
+    /** To the recipient; [FlamingoPush.gameID] is the game rematched. Opens [RematchOfferScreen]. */
+    const val REMATCH_OFFER = "rematchOffer"
+
+    /** To the player who offered; [FlamingoPush.gameID] is the new game. */
+    const val REMATCH_ACCEPT = "rematchAccept"
+
+    /**
+     * To the recipient, silent: empty title and body. Never posted; it only takes down the offer's
+     * notification if that is the one showing (see [shouldCancelOnWithdrawal]).
+     */
+    const val REMATCH_WITHDRAWN = "rematchWithdrawn"
+
+    /** To the player who offered: the opponent didn't accept in time. */
+    const val REMATCH_EXPIRED = "rematchExpired"
+
+    val NOTIFYING: Set<String> = setOf(
+        MOVE, OFFER_DRAW, ACCEPT_DRAW, DECLINE_DRAW, RESIGN,
+        REMATCH_OFFER, REMATCH_ACCEPT, REMATCH_EXPIRED,
+    )
 }
 
 /** Whether this build knows [FlamingoPush.kind] well enough to show it. Exact, case-sensitive. */
@@ -104,7 +129,9 @@ internal fun sameGame(a: String?, b: String?): Boolean =
  * notification would only repeat it. Every other case notifies, like iOS.
  */
 internal fun shouldNotify(push: FlamingoPush, openGameId: String?): Boolean =
-    !sameGame(push.gameID, openGameId)
+    !sameGame(push.gameID, openGameId) &&
+        // An accept is about the new game, but the socket of the game rematched has already shown it.
+        !(push.kind == FlamingoPushKind.REMATCH_ACCEPT && sameGame(push.rematchOfGameID, openGameId))
 
 /**
  * [shouldNotify], for a kind this build knows ([isKnownKind]) with something to show ([hasCopy]),
@@ -164,6 +191,55 @@ object ToolContext {
  * has a single slot: a newer push replaces the older notification, and this follows it.
  */
 internal object PostedNotification {
+    /** The push behind the notification showing, or null when none is. */
     @Volatile
-    var gameId: String? = null
+    var push: FlamingoPush? = null
+
+    val gameId: String? get() = push?.gameID
+
+    fun clear() {
+        push = null
+    }
+
+    /**
+     * The rematch offer behind the notification showing, if that is what it is — what
+     * [GamesListScreen] opens [RematchOfferScreen] with, since a tap on it can't open anything.
+     */
+    val rematchOffer: RematchOfferPush? get() = push?.toRematchOffer()
+}
+
+/**
+ * Whether a `rematchWithdrawn` push should take down the notification showing: only if it is the
+ * offer for that same game. A notification about anything else — a move in another game, an
+ * offer on another game — stays.
+ */
+internal fun shouldCancelOnWithdrawal(posted: FlamingoPush?, withdrawal: FlamingoPush): Boolean =
+    withdrawal.kind == FlamingoPushKind.REMATCH_WITHDRAWN &&
+        posted?.kind == FlamingoPushKind.REMATCH_OFFER &&
+        sameGame(posted.gameID, withdrawal.gameID)
+
+/**
+ * What the accept / dismiss screen needs, from the offer push alone: the game rematched (the key
+ * for the accept call), who offered and their name, the colour this player would play, and the
+ * deadline. Works for a game that isn't loaded, or is archived.
+ */
+data class RematchOfferPush(
+    val gameId: String,
+    val opponentName: String,
+    val offeredByPlayerId: String?,
+    /** `white | black`, or null if the push didn't say. */
+    val color: String?,
+    val expiresAt: String?,
+)
+
+/** The offer in a `rematchOffer` push, or null for any other kind. */
+internal fun FlamingoPush.toRematchOffer(): RematchOfferPush? {
+    if (kind != FlamingoPushKind.REMATCH_OFFER) return null
+    return RematchOfferPush(
+        gameId = gameID,
+        opponentName = title.ifBlank { "Your opponent" },
+        offeredByPlayerId = offeredByPlayerID,
+        color = color?.takeIf { it == "white" || it == "black" },
+        expiresAt = expiresAt,
+    )
 }

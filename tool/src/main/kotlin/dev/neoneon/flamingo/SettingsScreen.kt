@@ -53,7 +53,7 @@ class SettingsScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Un
         canPostNotifications = { lightContext.notifications.canPostNotifications() },
         clearNotification = {
             lightContext.notifications.cancel()
-            PostedNotification.gameId = null
+            PostedNotification.clear()
         },
     )
 

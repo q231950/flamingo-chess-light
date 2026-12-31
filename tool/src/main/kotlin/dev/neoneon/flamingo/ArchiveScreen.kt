@@ -122,6 +122,15 @@ class ArchiveScreen(sealedActivity: SealedLightActivity) :
 
     override fun createViewModel() = ArchiveViewModel(lightContext.dataStore)
 
+    // A game hands back the rematch to go to ("Go to rematch", or an accepted offer); it opens in
+    // the game's place, so back from it returns here. An archived game stays archived.
+    private fun openOnlineGame(gameId: String) {
+        navigateTo(
+            screenFactory = { GameView(it, gameId) },
+            resultCallback = { next -> openOnlineGame(next.gameId) },
+        )
+    }
+
     @Composable
     override fun Content() {
         val themeColors by LightThemeController.colors.collectAsState()
@@ -132,7 +141,7 @@ class ArchiveScreen(sealedActivity: SealedLightActivity) :
             colors = themeColors,
             onBack = { goBack() },
             // GameView replays a finished game, and its bar's middle button takes it back out.
-            onOpenOnlineGame = { game -> navigateTo(screenFactory = { GameView(it, game.id) }) },
+            onOpenOnlineGame = { game -> openOnlineGame(game.id) },
             onOpenLocalGame = { game ->
                 navigateTo(
                     screenFactory = { HotSeatReplayScreen(it, game) },

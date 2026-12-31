@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 private const val TAG = "GameView"
 
@@ -80,7 +81,7 @@ class GameViewViewModel(
     // "Accept invite" (black) opened the screen as, and is overridden by the
     // server's record once the game is fetched (see loadExistingGame).
     initialColor: Piece.Color = Piece.Color.white,
-) : LightViewModel<Unit>() {
+) : LightViewModel<NewGameDestination>() {
     private var board = Board()
     private val api = FlamingoApi()
     private val transport: LiveTransport = KtorLiveTransport(viewModelScope)
@@ -132,6 +133,27 @@ class GameViewViewModel(
         data object Shown : Notifications
         data object ConfirmingResign : Notifications
         data object ConfirmingDelete : Notifications
+
+        /**
+         * The opponent's open rematch offer: accept or dismiss. Raised when the game opens and when
+         * the offer arrives live. Dismissing only closes it — the server never hears of it, so the
+         * offer is raised again the next time the game is opened.
+         */
+        data object RematchPrompt : Notifications
+
+        /** The opponent accepted our offer while we watched: go to the new game, or stay. */
+        data object RematchAccepted : Notifications
+    }
+
+    /**
+     * A rematch call (offer, accept, withdraw). One at a time. [Open] hands the new game to the list
+     * the screen came from, which opens it in this one's place; [Failed] is told on the nav bar.
+     */
+    sealed interface RematchUpdate {
+        data object Idle : RematchUpdate
+        data object Sending : RematchUpdate
+        data class Open(val destination: NewGameDestination) : RematchUpdate
+        data class Failed(val message: String) : RematchUpdate
     }
 
     /**
@@ -182,6 +204,12 @@ class GameViewViewModel(
         // Whether this seat has the game in its archive, from the server's record.
         val isArchived: Boolean = false,
         val listUpdate: ListUpdate = ListUpdate.Idle,
+        // From the server's record: how the game was made (iMessage games can't be rematched) and
+        // the rematch offer made on it, kept current by the route responses and the socket's
+        // rematch frames — see newerRematch for why a re-fetch can't simply overwrite it.
+        val gameOrigin: String? = null,
+        val rematch: Rematch? = null,
+        val rematchUpdate: RematchUpdate = RematchUpdate.Idle,
     ) {
         /** A finished game with more than its opening position is worth stepping through. */
         val canReplay: Boolean get() = outcome != null && frameCount > 1
@@ -228,6 +256,27 @@ class GameViewViewModel(
          * server refuses the same games for both.
          */
         val canDelete: Boolean get() = canArchive
+
+        /**
+         * What the actions pane offers for a rematch, by the contract's table ([rematchAction]):
+         * only for a game the server holds as finished, between two players, not from iMessage.
+         */
+        internal fun rematchAction(now: Instant = Instant.now()): RematchAction = if (isLoading) {
+            RematchAction.None
+        } else {
+            pickRematchAction(
+                isFinished = outcome?.isRecordedByServer == true,
+                gameOrigin = gameOrigin,
+                whitePlayerId = whitePlayerId,
+                blackPlayerId = blackPlayerId,
+                playerId = playerId,
+                rematch = rematch,
+                now = now,
+            )
+        }
+
+        /** The colour this player would have in the rematch: colours always switch. */
+        val rematchColor: Piece.Color get() = localColor.inRematch()
 
         /** Resigning is gated on terminality alone: you may concede on the opponent's clock. */
         val canResign: Boolean
@@ -287,16 +336,18 @@ class GameViewViewModel(
     /** Steps the finished-game board one position back or forward, stopping at either end. */
     fun onStepReplay(forward: Boolean) {
         if (!replay.step(forward)) return
-        // A failed archive's or delete's message shares the nav bar line that says where the
-        // player has stepped to, so stepping retires it.
+        // A failed archive's, delete's or rematch's message shares the nav bar line that says
+        // where the player has stepped to, so stepping retires it.
         _state.update { current ->
             current.withCurrentBoard().let {
                 if (it.listUpdate is ListUpdate.Failed) it.copy(listUpdate = ListUpdate.Idle) else it
+            }.let {
+                if (it.rematchUpdate is RematchUpdate.Failed) it.copy(rematchUpdate = RematchUpdate.Idle) else it
             }
         }
     }
 
-    override fun onScreenShow(screen: SimpleLightScreen<Unit>) {
+    override fun onScreenShow(screen: SimpleLightScreen<NewGameDestination>) {
         super.onScreenShow(screen)
         // A push for this game would repeat what the socket shows, so it isn't posted meanwhile.
         OpenGame.shown(gameId)
@@ -312,17 +363,21 @@ class GameViewViewModel(
             }
         } else {
             // Returning to foreground: if we were waiting for the opponent, a move may have
-            // landed while we were backgrounded — re-sync before reconnecting the socket.
-            // A finished game has nothing left to sync or listen for.
+            // landed while we were backgrounded — re-sync before reconnecting the socket. A
+            // finished game has no moves left to miss, but a rematch offer may have come or gone,
+            // and it stays connected for the next one (see connect).
             viewModelScope.launch(Dispatchers.IO) {
-                if (_state.value.outcome != null) return@launch
-                if (isWaitingForOpponent()) loadExistingGame()
+                if (_state.value.outcome != null) {
+                    refreshRematch()
+                } else if (isWaitingForOpponent()) {
+                    loadExistingGame()
+                }
                 connect()
             }
         }
     }
 
-    override fun onScreenHide(screen: SimpleLightScreen<Unit>) {
+    override fun onScreenHide(screen: SimpleLightScreen<NewGameDestination>) {
         super.onScreenHide(screen)
         OpenGame.hidden(gameId)
     }
@@ -349,6 +404,8 @@ class GameViewViewModel(
         var blackId: String? = _state.value.blackPlayerId
         var actions = GameActionState(_state.value.drawOffer, agreedDraw)
         var archived = _state.value.isArchived
+        var origin = _state.value.gameOrigin
+        var rematch = _state.value.rematch
         api.fetchGame(gameId).onSuccess { detail ->
             // A draw or resign entry shares the number of the move it precedes, so the number
             // alone doesn't order the log. The ISO-8601 timestamp breaks that tie — an action is
@@ -375,6 +432,8 @@ class GameViewViewModel(
             resolvedColor =
                 if (samePlayer(playerId, detail.game.whitePlayerID)) Piece.Color.white else Piece.Color.black
             archived = detail.game.isArchivedBy(playerId)
+            origin = detail.game.gameOrigin
+            rematch = newerRematch(rematch, detail.game.rematch)
         }.onFailure { error ->
             Log.w(TAG, "No existing state loaded for game $gameId, starting fresh", error)
         }
@@ -386,28 +445,57 @@ class GameViewViewModel(
                 whitePlayerId = whiteId,
                 blackPlayerId = blackId,
                 isArchived = archived,
+                gameOrigin = origin,
+                rematch = rematch,
                 drawOffer = actions.drawOffer,
                 // The board was just rebuilt from scratch, so a Pending here would hold a Move
                 // belonging to a Board that no longer exists. The move was never sent — the pawn
                 // is back a rank short, and it's simply re-playable.
                 promotion = Promotion.Hidden,
-                notifications = if (actions.drawOffer is DrawOffer.Incoming) {
-                    Notifications.Shown
-                } else {
-                    Notifications.Hidden
-                },
-            )
+            ).let { loaded ->
+                loaded.copy(
+                    notifications = when {
+                        actions.drawOffer is DrawOffer.Incoming -> Notifications.Shown
+                        // The opponent's offer is raised every time the game is opened, until it
+                        // is accepted, withdrawn or expires: dismissing it is never stored.
+                        loaded.rematchAction() is RematchAction.Accept -> Notifications.RematchPrompt
+                        else -> Notifications.Hidden
+                    },
+                )
+            }
         }
-        // Revisiting a game that's already over: there's nothing left to hear, so don't hold a
-        // socket open for it. A game that ends *while* we're watching keeps its connection —
-        // harmless, and it's the path the opponent's resignation would still arrive on.
-        if (_state.value.outcome != null) transport.disconnect()
     }
 
-    // No-op once the game is over: a finished game has nothing left to send or hear, and every
-    // path that reconnects (first show, foreground, resync) can reach here after it ended.
+    /**
+     * Re-reads only the rematch offer, for a finished game coming back to the foreground or after
+     * its socket dropped: rebuilding the board would throw away where the player has stepped to.
+     * Merged through [newerRematch], since the read may be up to 5 s stale.
+     */
+    private suspend fun refreshRematch() {
+        api.fetchGame(gameId).onSuccess { detail ->
+            _state.update { current ->
+                val updated = current.copy(
+                    gameOrigin = detail.game.gameOrigin,
+                    rematch = newerRematch(current.rematch, detail.game.rematch),
+                )
+                // A prompt for an offer that has since ended has nothing left to answer.
+                if (updated.notifications is Notifications.RematchPrompt &&
+                    updated.rematchAction() !is RematchAction.Accept
+                ) {
+                    updated.copy(notifications = Notifications.Hidden)
+                } else {
+                    updated
+                }
+            }
+        }.onFailure { error ->
+            Log.w(TAG, "Couldn't refresh the rematch state of game $gameId", error)
+        }
+    }
+
+    // Every game stays connected, finished ones included: a finished game has no moves left to
+    // send or hear, but the server sends its rematch frames (offer, accept, withdrawal, expiry)
+    // on the finished game's socket.
     private suspend fun connect() {
-        if (_state.value.outcome != null) return
         val playerId = _state.value.playerId ?: identityStore.getOrCreate()
         transport.connect(gameId, playerId)
     }
@@ -427,7 +515,8 @@ class GameViewViewModel(
                     LiveEvent.NeedsResync -> {
                         // Divergence, or the socket dropped — re-sync from the server, then
                         // reconnect (after a short backoff to avoid hammering a bad connection).
-                        loadExistingGame()
+                        // A finished game only has its rematch state left to catch up on.
+                        if (_state.value.outcome != null) refreshRematch() else loadExistingGame()
                         delay(1000)
                         connect()
                     }
@@ -436,10 +525,11 @@ class GameViewViewModel(
         }
     }
 
-    // Applies a live action to our copy of the game. The server never echoes our own frames
-    // back, so in practice every one of these is the opponent's — but the actor is checked
-    // against our id anyway (case-insensitively; the server echoes ids uppercase), so a frame
-    // that did carry our own id can't be mistaken for theirs and demand an answer.
+    // Applies a live action to our copy of the game. The server never echoes our own move and
+    // game-action frames back, so in practice every one of those is the opponent's — but the
+    // actor is checked against our id anyway (case-insensitively; the server echoes ids
+    // uppercase), so a frame that did carry our own id can't be mistaken for theirs and demand an
+    // answer. Rematch frames *are* sent to the actor too, which is where that check earns its keep.
     private fun applyIncoming(action: LiveAction) {
         val mine = samePlayer(action.player, _state.value.playerId)
         // `action.n` needs no tracking: every number we send is derived from the position the
@@ -464,7 +554,39 @@ class GameViewViewModel(
 
             LiveAction.INTENT_RESIGN -> applyResignation(action.player)
 
+            LiveAction.INTENT_REMATCH_OFFER,
+            LiveAction.INTENT_REMATCH_ACCEPT,
+            LiveAction.INTENT_REMATCH_WITHDRAWN,
+            LiveAction.INTENT_REMATCH_EXPIRED,
+            -> applyRematchFrame(action, mine)
+
             else -> Unit
+        }
+    }
+
+    /**
+     * A rematch frame carries the offer's whole state, so it replaces ours ([newerRematch], in case
+     * a route response already moved it further). Only the opponent's offer or accept raises the
+     * pane — our own echo (this device's call, or our other device's) just updates the state —
+     * and only over the plain board or the actions list, never over a question being asked.
+     */
+    private fun applyRematchFrame(action: LiveAction, mine: Boolean) {
+        val rematch = action.rematch ?: return
+        _state.update { current ->
+            val updated = current.copy(rematch = newerRematch(current.rematch, rematch))
+            val nextAction = updated.rematchAction()
+            val idle = current.notifications is Notifications.Hidden || current.notifications is Notifications.Shown
+            val notifications = when {
+                action.intent == LiveAction.INTENT_REMATCH_OFFER && !mine && idle &&
+                    nextAction is RematchAction.Accept -> Notifications.RematchPrompt
+                action.intent == LiveAction.INTENT_REMATCH_ACCEPT && !mine && idle &&
+                    nextAction is RematchAction.GoTo -> Notifications.RematchAccepted
+                // Withdrawn or expired under the prompt: nothing left to answer.
+                current.notifications is Notifications.RematchPrompt && nextAction !is RematchAction.Accept ->
+                    Notifications.Hidden
+                else -> current.notifications
+            }
+            updated.copy(notifications = notifications)
         }
     }
 
@@ -837,6 +959,85 @@ class GameViewViewModel(
         }
     }
 
+    // MARK: Rematch
+
+    /** **Rematch**: offers one, or accepts the opponent's if theirs crossed ours (then opens it). */
+    fun offerRematch() {
+        if (_state.value.rematchAction() != RematchAction.Offer) return
+        sendRematch("Couldn't offer a rematch", RematchAction.Offer) { id, player -> api.offerRematch(id, player) }
+    }
+
+    /** **Accept rematch**, from the actions pane or the prompt: opens the new game. */
+    fun acceptRematch() {
+        if (_state.value.rematchAction() != RematchAction.Accept) return
+        sendRematch("Couldn't accept", RematchAction.Accept) { id, player -> api.acceptRematch(id, player) }
+    }
+
+    /** **Withdraw Rematch**: our own open offer. The opponent sees nothing but the offer gone. */
+    fun withdrawRematch() {
+        if (_state.value.rematchAction() != RematchAction.Requested) return
+        sendRematch("Couldn't withdraw", RematchAction.Requested) { id, player -> api.withdrawRematch(id, player) }
+    }
+
+    /** **Go to rematch**: hands the new game to the list behind, which opens it in this one's place. */
+    fun goToRematch() {
+        val current = _state.value
+        val target = current.rematchAction() as? RematchAction.GoTo ?: return
+        _state.update {
+            it.copy(
+                notifications = Notifications.Hidden,
+                rematchUpdate = RematchUpdate.Open(NewGameDestination(target.gameId, current.rematchColor)),
+            )
+        }
+    }
+
+    // The three calls share their bookkeeping: one at a time, signed (so the key is registered
+    // first, as for delete), the offer's new state taken from the response — never a re-fetch,
+    // which may be cached — and a new game in the response opened at once. A refusal saying the
+    // offer changed mid-request (or a reused nonce) re-reads the game and tries once more, as long
+    // as the pane would still offer the same item ([expected]); see retryingOnceIfChanged.
+    private fun sendRematch(
+        fallback: String,
+        expected: RematchAction,
+        call: suspend (gameId: String, playerId: String) -> Result<RematchResult>,
+    ) {
+        val current = _state.value
+        if (current.rematchUpdate is RematchUpdate.Sending) return
+        val playerId = current.playerId ?: return
+        _state.update { it.copy(rematchUpdate = RematchUpdate.Sending, notifications = Notifications.Hidden) }
+        viewModelScope.launch(Dispatchers.IO) {
+            identityStore.ensureRegistered(api, playerId)
+            retryingOnceIfChanged(
+                call = { call(gameId, playerId) },
+                beforeRetry = {
+                    refreshRematch()
+                    _state.value.rematchAction() == expected
+                },
+            ).fold(
+                onSuccess = { result ->
+                    val next = result.rematchGame
+                    _state.update {
+                        it.copy(
+                            rematch = newerRematch(it.rematch, result.game.rematch),
+                            rematchUpdate = if (next != null) {
+                                val color = if (samePlayer(next.whitePlayerID, playerId)) Piece.Color.white else Piece.Color.black
+                                RematchUpdate.Open(NewGameDestination(next.id, color))
+                            } else {
+                                RematchUpdate.Idle
+                            },
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _state.update { it.copy(rematchUpdate = RematchUpdate.Failed(error.message ?: fallback)) }
+                    // A refusal usually means the offer moved on (withdrawn, expired, accepted):
+                    // re-read it, so a withdraw that met an accepted offer shows Go to rematch.
+                    refreshRematch()
+                },
+            )
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         OpenGame.hidden(gameId)
@@ -851,7 +1052,7 @@ class GameView(
     // white when created via "New game", black when opened from an accepted invite;
     // reconciled with the server's record once the game loads.
     private val initialColor: Piece.Color = Piece.Color.white,
-) : LightScreen<Unit, GameViewViewModel>(sealedActivity) {
+) : LightScreen<NewGameDestination, GameViewViewModel>(sealedActivity) {
 
     override val viewModelClass: Class<GameViewViewModel>
         get() = GameViewViewModel::class.java
@@ -869,7 +1070,7 @@ class GameView(
         // marker on the tool). One about another game stays.
         if (sameGame(PostedNotification.gameId, gameId)) {
             lightContext.notifications.cancel()
-            PostedNotification.gameId = null
+            PostedNotification.clear()
         }
     }
 
@@ -882,6 +1083,11 @@ class GameView(
         // behind this screen is where the player sees it worked — and it reloads on the way back.
         LaunchedEffect(state.listUpdate) {
             if (state.listUpdate is GameViewViewModel.ListUpdate.Done) goBack()
+        }
+
+        // A rematch to play: back to that list, which opens it in this game's place.
+        LaunchedEffect(state.rematchUpdate) {
+            (state.rematchUpdate as? GameViewViewModel.RematchUpdate.Open)?.let { goBack(it.destination) }
         }
 
         GameScreen(
@@ -906,6 +1112,10 @@ class GameView(
                 onRequestDelete = { viewModel.requestDelete() },
                 onCancelDelete = { viewModel.cancelDelete() },
                 onConfirmDelete = { viewModel.confirmDelete() },
+                onOfferRematch = { viewModel.offerRematch() },
+                onAcceptRematch = { viewModel.acceptRematch() },
+                onWithdrawRematch = { viewModel.withdrawRematch() },
+                onGoToRematch = { viewModel.goToRematch() },
             ),
         )
     }
@@ -934,6 +1144,10 @@ private data class GameActions(
     val onRequestDelete: () -> Unit = {},
     val onCancelDelete: () -> Unit = {},
     val onConfirmDelete: () -> Unit = {},
+    val onOfferRematch: () -> Unit = {},
+    val onAcceptRematch: () -> Unit = {},
+    val onWithdrawRematch: () -> Unit = {},
+    val onGoToRematch: () -> Unit = {},
 )
 
 // The whole screen, driven only by [state] and callbacks so every state it can be in — a pending
@@ -1000,6 +1214,8 @@ private fun ColumnScope.GameContent(
         center = when {
             outcome != null && state.listUpdate is GameViewViewModel.ListUpdate.Failed ->
                 LightTopBarCenter.TwoLineDetail(line1 = "Game", line2 = state.listUpdate.message)
+            outcome != null && state.rematchUpdate is GameViewViewModel.RematchUpdate.Failed ->
+                LightTopBarCenter.TwoLineDetail(line1 = "Game", line2 = state.rematchUpdate.message)
             // Once the player steps off the final position the outcome is no longer what the
             // board shows, so the line reports where they are instead of restating the result.
             outcome != null && state.canStepForward ->
@@ -1172,6 +1388,29 @@ private fun ColumnScope.NotificationsPane(
             )
         }
 
+        state.notifications is GameViewViewModel.Notifications.RematchPrompt &&
+            state.rematchAction() is RematchAction.Accept -> {
+            CenteredMessage(rematchPromptMessage(state.rematchColor))
+            LightBottomBar(
+                items = listOf(
+                    // Local only: the offer stays open, and comes back when the game is reopened.
+                    LightBarButton.Text(text = "DISMISS", onClick = actions.onCloseNotifications),
+                    LightBarButton.Text(text = "ACCEPT", onClick = actions.onAcceptRematch),
+                ),
+            )
+        }
+
+        state.notifications is GameViewViewModel.Notifications.RematchAccepted &&
+            state.rematchAction() is RematchAction.GoTo -> {
+            CenteredMessage(rematchAcceptedMessage(state.rematchColor))
+            LightBottomBar(
+                items = listOf(
+                    LightBarButton.Text(text = "LATER", onClick = actions.onCloseNotifications),
+                    LightBarButton.Text(text = "PLAY", onClick = actions.onGoToRematch),
+                ),
+            )
+        }
+
         state.drawOffer is DrawOffer.Incoming -> {
             CenteredMessage("Your opponent offers a draw.")
             LightBottomBar(
@@ -1196,6 +1435,10 @@ private fun notificationsTitle(state: GameViewViewModel.State): String = when {
     state.promotion is GameViewViewModel.Promotion.Pending -> "Promote to"
     state.notifications is GameViewViewModel.Notifications.ConfirmingResign -> "Resign?"
     state.notifications is GameViewViewModel.Notifications.ConfirmingDelete -> "Delete game?"
+    state.notifications is GameViewViewModel.Notifications.RematchPrompt &&
+        state.rematchAction() is RematchAction.Accept -> "Rematch"
+    state.notifications is GameViewViewModel.Notifications.RematchAccepted &&
+        state.rematchAction() is RematchAction.GoTo -> "Rematch"
     state.drawOffer is DrawOffer.None -> "Game actions"
     else -> "Draw offer"
 }
@@ -1213,6 +1456,7 @@ private fun ColumnScope.ActionOptions(
             .padding(horizontal = 1f.gridUnitsAsDp()),
         verticalArrangement = Arrangement.Center,
     ) {
+        RematchRows(state = state, actions = actions)
         ActionRow(label = "Offer draw", enabled = state.canOfferDraw, onClick = actions.onOfferDraw)
         ActionRow(label = "Resign", enabled = state.canResign, onClick = actions.onRequestResign)
         ActionRow(
@@ -1225,6 +1469,26 @@ private fun ColumnScope.ActionOptions(
             enabled = state.canDelete && state.listUpdate !is GameViewViewModel.ListUpdate.Sending,
             onClick = actions.onRequestDelete,
         )
+    }
+}
+
+// The rematch item(s), first: on a finished game they're what's left to start. While the game is
+// on — or for a game that can't be rematched — "Rematch" is greyed, like the other rows.
+@Composable
+private fun RematchRows(
+    state: GameViewViewModel.State,
+    actions: GameActions,
+) {
+    val idle = state.rematchUpdate !is GameViewViewModel.RematchUpdate.Sending
+    when (state.rematchAction()) {
+        RematchAction.None -> ActionRow(label = "Rematch", enabled = false, onClick = {})
+        RematchAction.Offer -> ActionRow(label = "Rematch", enabled = idle, onClick = actions.onOfferRematch)
+        RematchAction.Requested -> {
+            ActionRow(label = REMATCH_OFFERED_LABEL, enabled = false, onClick = {})
+            ActionRow(label = WITHDRAW_REMATCH_LABEL, enabled = idle, onClick = actions.onWithdrawRematch)
+        }
+        RematchAction.Accept -> ActionRow(label = "Accept rematch", enabled = idle, onClick = actions.onAcceptRematch)
+        is RematchAction.GoTo -> ActionRow(label = "Go to rematch", enabled = true, onClick = actions.onGoToRematch)
     }
 }
 

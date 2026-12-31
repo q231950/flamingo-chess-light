@@ -17,6 +17,14 @@ data class Game(
     // opponent's. Both flags come back to both players. Optional, so a body without them decodes.
     val archivedByWhite: Boolean = false,
     val archivedByBlack: Boolean = false,
+    // `iMessage | app | lightPhone`, set once at creation. Read only to leave iMessage games out of
+    // rematches; a string, so a value added later can't fail the decode.
+    val gameOrigin: String? = null,
+    // Rematch (see Rematch.kt). Always sent by servers that have the feature, as null when unset;
+    // optional here so older servers decode. `rematchOfGameID` is set on a game that *is* a
+    // rematch; `rematch` is the offer made on this game.
+    val rematchOfGameID: String? = null,
+    val rematch: Rematch? = null,
 )
 
 /**
@@ -166,6 +174,16 @@ data class InviteResponse(
 @Serializable
 data class ArchiveResponse(
     val game: Game,
+)
+
+/**
+ * Response to the three rematch routes: [game] is the game rematched, with its `rematch` filled
+ * in; [rematchGame] is the new game once the offer is accepted, else null.
+ */
+@Serializable
+data class RematchResult(
+    val game: Game,
+    val rematchGame: Game? = null,
 )
 
 /** Response to `POST /flamingo/games/join-by-phrase` — the game after our seat was filled. */
